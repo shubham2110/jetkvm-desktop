@@ -13,10 +13,10 @@ func TestKeyboardUpdatePressAndRelease(t *testing.T) {
 	if len(events) != 2 {
 		t.Fatalf("expected 2 press events, got %d", len(events))
 	}
-	if events[0] != (KeyEvent{HID: 4, Press: true}) {
+	if events[0] != (KeyEvent{HID: 225, Press: true}) {
 		t.Fatalf("unexpected first event: %+v", events[0])
 	}
-	if events[1] != (KeyEvent{HID: 225, Press: true}) {
+	if events[1] != (KeyEvent{HID: 4, Press: true}) {
 		t.Fatalf("unexpected second event: %+v", events[1])
 	}
 
@@ -64,9 +64,9 @@ func TestKeyboardSortsPressesDeterministically(t *testing.T) {
 		t.Fatalf("expected 3 press events, got %d", len(events))
 	}
 	expected := []KeyEvent{
-		{HID: 4, Press: true},
 		{HID: 224, Press: true},
 		{HID: 229, Press: true},
+		{HID: 4, Press: true},
 	}
 	for i := range expected {
 		if events[i] != expected[i] {

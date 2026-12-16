@@ -26,7 +26,14 @@ const (
 )
 
 func (k *Keyboard) Update(keys []Key, now time.Time) []KeyEvent {
-	sort.Slice(keys, func(i, j int) bool { return keys[i] < keys[j] })
+	// Apply modifiers first when a chord arrives in a single video frame.
+	sort.Slice(keys, func(i, j int) bool {
+		im, jm := keys[i] >= KeyControlLeft, keys[j] >= KeyControlLeft
+		if im != jm {
+			return im
+		}
+		return keys[i] < keys[j]
+	})
 	current := make(map[Key]bool, len(keys))
 	events := make([]KeyEvent, 0, len(keys)+len(k.pressed))
 	newPress := false

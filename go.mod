@@ -4,6 +4,7 @@ go 1.26.2
 
 require (
 	github.com/Azunyan1111/openh264-go v0.2.0
+	github.com/bluenviron/mediacommon/v2 v2.10.1
 	github.com/gorilla/websocket v1.5.3
 	github.com/hajimehoshi/ebiten/v2 v2.9.9
 	github.com/pion/rtp v1.10.1

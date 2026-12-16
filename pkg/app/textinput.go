@@ -76,6 +76,10 @@ func (a *App) currentTextBinding() *textBinding {
 
 func (f settingsInputField) actionID() string {
 	switch f {
+	case settingsInputBindingTrigger:
+		return "binding_trigger"
+	case settingsInputBindingSend:
+		return "binding_send"
 	case settingsInputJigglerCron:
 		return "jiggler_focus_cron"
 	case settingsInputJigglerTimezone:

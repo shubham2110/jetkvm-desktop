@@ -8,11 +8,11 @@ import (
 	"strings"
 )
 
-const _iconKindName = "reconnectmousepastemediastatsterminalminuspluspowersettingsfullscreenclose"
+const _iconKindName = "reconnectmousepastemediastatsterminalminuspluspowersettingsfullscreenclosekeyboardmacros"
 
-var _iconKindIndex = [...]uint8{0, 9, 14, 19, 24, 29, 37, 42, 46, 51, 59, 69, 74}
+var _iconKindIndex = [...]uint8{0, 9, 14, 19, 24, 29, 37, 42, 46, 51, 59, 69, 74, 82, 88}
 
-const _iconKindLowerName = "reconnectmousepastemediastatsterminalminuspluspowersettingsfullscreenclose"
+const _iconKindLowerName = "reconnectmousepastemediastatsterminalminuspluspowersettingsfullscreenclosekeyboardmacros"
 
 func (i iconKind) String() string {
 	if i >= iconKind(len(_iconKindIndex)-1) {
@@ -24,7 +24,7 @@ func (i iconKind) String() string {
 // An "invalid array index" compiler error signifies that the constant values have changed.
 // Re-run the stringer command to generate them again.
 func _iconKindNoOp() {
-	var x [64]struct{}
+	var x [1]struct{}
 	_ = x[iconReconnect-(0)]
 	_ = x[iconMouse-(1)]
 	_ = x[iconPaste-(2)]
@@ -37,9 +37,11 @@ func _iconKindNoOp() {
 	_ = x[iconSettings-(9)]
 	_ = x[iconFullscreen-(10)]
 	_ = x[iconClose-(11)]
+	_ = x[iconKeyboard-(12)]
+	_ = x[iconMacros-(13)]
 }
 
-var _iconKindValues = []iconKind{iconReconnect, iconMouse, iconPaste, iconMedia, iconStats, iconTerminal, iconMinus, iconPlus, iconPower, iconSettings, iconFullscreen, iconClose}
+var _iconKindValues = []iconKind{iconReconnect, iconMouse, iconPaste, iconMedia, iconStats, iconTerminal, iconMinus, iconPlus, iconPower, iconSettings, iconFullscreen, iconClose, iconKeyboard, iconMacros}
 
 var _iconKindNameToValueMap = map[string]iconKind{
 	_iconKindName[0:9]:        iconReconnect,
@@ -66,6 +68,10 @@ var _iconKindNameToValueMap = map[string]iconKind{
 	_iconKindLowerName[59:69]: iconFullscreen,
 	_iconKindName[69:74]:      iconClose,
 	_iconKindLowerName[69:74]: iconClose,
+	_iconKindName[74:82]:      iconKeyboard,
+	_iconKindLowerName[74:82]: iconKeyboard,
+	_iconKindName[82:88]:      iconMacros,
+	_iconKindLowerName[82:88]: iconMacros,
 }
 
 var _iconKindNames = []string{
@@ -81,6 +87,8 @@ var _iconKindNames = []string{
 	_iconKindName[51:59],
 	_iconKindName[59:69],
 	_iconKindName[69:74],
+	_iconKindName[74:82],
+	_iconKindName[82:88],
 }
 
 // iconKindString retrieves an enum value from the enum constants string name.
@@ -163,7 +171,7 @@ func (i settingsSection) String() string {
 // An "invalid array index" compiler error signifies that the constant values have changed.
 // Re-run the stringer command to generate them again.
 func _settingsSectionNoOp() {
-	var x [64]struct{}
+	var x [1]struct{}
 	_ = x[sectionGeneral-(0)]
 	_ = x[sectionMouse-(1)]
 	_ = x[sectionKeyboard-(2)]

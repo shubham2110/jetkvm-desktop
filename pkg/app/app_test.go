@@ -686,9 +686,13 @@ func TestLayoutChromeButtonsVertical(t *testing.T) {
 	app.prefs.ChromeAnchor = chromeAnchorTopLeft
 	app.prefs.ChromeLayout = chromeLayoutVertical
 
-	buttons := app.layoutChromeButtons(1280, 720, session.Snapshot{Phase: session.PhaseConnected})
-	if len(buttons) != 5 {
-		t.Fatalf("button count = %d, want 5", len(buttons))
+	buttons := app.layoutChromeButtons(1280, 720, session.Snapshot{Phase: session.PhaseConnected}, true)
+	windowed := app.layoutChromeButtons(720, 940, session.Snapshot{Phase: session.PhaseConnected}, false)
+	if windowed[0].rect.y != windowed[1].rect.y || windowed[0].rect.x >= windowed[1].rect.x {
+		t.Fatal("expected horizontal windowed toolbar")
+	}
+	if len(buttons) != 7 {
+		t.Fatalf("button count = %d, want 7", len(buttons))
 	}
 	if buttons[0].rect.x != buttons[1].rect.x {
 		t.Fatalf("expected vertical buttons to share x, got %v and %v", buttons[0].rect.x, buttons[1].rect.x)
@@ -706,7 +710,7 @@ func TestChromeRevealZoneTracksAnchor(t *testing.T) {
 
 	app.prefs.ChromeAnchor = chromeAnchorLeftCenter
 	app.prefs.ChromeLayout = chromeLayoutVertical
-	leftZone := app.chromeRevealZone(1280, 720, session.Snapshot{Phase: session.PhaseConnected})
+	leftZone := app.chromeRevealZone(1280, 720, session.Snapshot{Phase: session.PhaseConnected}, true)
 	if !leftZone.contains(30, 360) {
 		t.Fatalf("expected left-center hot zone to include left-side cursor, got %+v", leftZone)
 	}
@@ -716,7 +720,7 @@ func TestChromeRevealZoneTracksAnchor(t *testing.T) {
 
 	app.prefs.ChromeAnchor = chromeAnchorTopRight
 	app.prefs.ChromeLayout = chromeLayoutHorizontal
-	topZone := app.chromeRevealZone(1280, 720, session.Snapshot{Phase: session.PhaseConnected})
+	topZone := app.chromeRevealZone(1280, 720, session.Snapshot{Phase: session.PhaseConnected}, true)
 	if !topZone.contains(1200, 30) {
 		t.Fatalf("expected top-right hot zone to include top-right cursor, got %+v", topZone)
 	}

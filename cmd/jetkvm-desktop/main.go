@@ -83,6 +83,7 @@ func main() {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			clientApp.Start(ctx)
+			defer clientApp.StopKeyboardCapture()
 
 			windowWidth, windowHeight := app.InitialWindowSize(cfg.BaseURL == "")
 			ebiten.SetWindowSize(windowWidth, windowHeight)

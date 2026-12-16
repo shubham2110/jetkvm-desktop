@@ -98,6 +98,7 @@ func AttachRemoteTrack(parent context.Context, track *webrtc.TrackRemote) (*Stre
 
 	go func() {
 		defer stream.Close()
+		var signal videoSignal
 
 		// Screen-content H.264 keyframes can span well over hundreds of RTP packets,
 		// especially on real 1080p devices. A too-small samplebuilder buffer drops
@@ -129,13 +130,15 @@ func AttachRemoteTrack(parent context.Context, track *webrtc.TrackRemote) (*Stre
 				if len(payload) == 0 {
 					continue
 				}
+				signal.update(payload)
 				img, err := decoder.Decode(payload)
 				if err != nil {
 					stream.setError(err)
 					continue
 				}
 				if img != nil {
-					stream.publish(Frame{Image: img, At: time.Now()})
+					frame := &DecodedImage{planes: img, matrix: signal.conversion(img.Rect.Dy())}
+					stream.publish(Frame{Image: frame, At: time.Now()})
 				}
 			}
 		}

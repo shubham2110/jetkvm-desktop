@@ -17,6 +17,8 @@ const (
 	IconSettings
 	IconFullscreen
 	IconClose
+	IconKeyboard
+	IconMacros
 )
 
 type IconButton struct {
@@ -73,6 +75,22 @@ func drawIcon(ctx *Context, kind IconKind, r Rect, clr color.Color, active bool)
 	bottom := r.Y + r.H - 9
 	mid := r.Y + r.H/2
 	switch kind {
+	case IconKeyboard:
+		ctx.StrokeRect(Rect{X: left, Y: top + 2, W: right - left, H: bottom - top - 4}, 1.3, clr)
+		for row := 0; row < 2; row++ {
+			for col := 0; col < 4; col++ {
+				ctx.FillRect(Rect{X: left + 2 + float64(col)*3.3, Y: top + 4 + float64(row)*3, W: 2, H: 1.5}, clr)
+			}
+		}
+		ctx.StrokeLine(Point{left + 4, bottom - 4}, Point{right - 4, bottom - 4}, 1, clr)
+	case IconMacros:
+		for i := 0; i < 3; i++ {
+			y := top + 3 + 4*float64(i)
+			ctx.StrokeLine(Point{left, y}, Point{cx, y}, 1.5, clr)
+		}
+		ctx.StrokeLine(Point{cx + 2, top + 2}, Point{right, cy}, 1.5, clr)
+		ctx.StrokeLine(Point{right, cy}, Point{cx + 2, bottom - 2}, 1.5, clr)
+		ctx.StrokeLine(Point{cx + 2, bottom - 2}, Point{cx + 2, top + 2}, 1.5, clr)
 	case IconReconnect:
 		ctx.StrokeLine(Point{left + 3, top + 1}, Point{right - 2, top + 1}, 1.5, clr)
 		ctx.StrokeLine(Point{right - 2, top + 1}, Point{right - 2, bottom - 4}, 1.5, clr)

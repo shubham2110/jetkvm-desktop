@@ -19,6 +19,7 @@ import (
 	"github.com/lkarlslund/jetkvm-desktop/pkg/input"
 	"github.com/lkarlslund/jetkvm-desktop/pkg/logging"
 	"github.com/lkarlslund/jetkvm-desktop/pkg/protocol/auth"
+	"github.com/lkarlslund/jetkvm-desktop/pkg/protocol/hidrpc"
 	"github.com/lkarlslund/jetkvm-desktop/pkg/virtualmedia"
 )
 
@@ -1803,16 +1804,20 @@ func (c *Controller) CancelPaste() error {
 	return current.CancelKeyboardMacro()
 }
 
-func (c *Controller) ExecuteRemoteHotkey(action hotkeys.Action) error {
+func (c *Controller) ExecuteShortcut(steps []hidrpc.KeyboardMacroStep) error {
 	current := c.clientIfConnected()
 	if current == nil {
 		return errors.New("client not connected")
 	}
+	return current.ExecuteKeyboardMacro(false, steps)
+}
+
+func (c *Controller) ExecuteRemoteHotkey(action hotkeys.Action) error {
 	steps, err := hotkeys.MacroSteps(action)
 	if err != nil {
 		return err
 	}
-	return current.ExecuteKeyboardMacro(false, steps)
+	return c.ExecuteShortcut(steps)
 }
 
 func (c *Controller) Stats() client.StatsSnapshot {

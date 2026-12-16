@@ -25,6 +25,7 @@ import (
 	"github.com/lkarlslund/jetkvm-desktop/pkg/logging"
 	"github.com/lkarlslund/jetkvm-desktop/pkg/session"
 	"github.com/lkarlslund/jetkvm-desktop/pkg/ui"
+	"github.com/lkarlslund/jetkvm-desktop/pkg/video"
 	"github.com/lkarlslund/jetkvm-desktop/pkg/virtualmedia"
 )
 
@@ -43,6 +44,9 @@ type App struct {
 	mu                     sync.RWMutex
 	lastImg                *ebiten.Image
 	lastFrameAt            time.Time
+	capture                altTabCapture
+	bindingEditor          bindingEditor
+	bindings               []hotkeys.CompiledBinding
 	keyboard               *input.Keyboard
 	hotkeys                hotkeys.Manager
 	allowDiscovery         bool
@@ -64,6 +68,7 @@ type App struct {
 	lastUIY                int
 	uiVisibleUntil         time.Time
 	settingsOpen           bool
+	quick                  quickInput
 	pasteOpen              bool
 	statsOpen              bool
 	statsPanel             rect // user-placed stats panel; zero keeps it in the lower-right corner
@@ -74,6 +79,7 @@ type App struct {
 	mediaOpen              bool
 	serialConsoleOpen      bool
 	settingsSection        settingsSection
+	overToolbar            bool
 	chromeButtons          []chromeButton
 	settingsPanel          rect
 	pastePanel             rect
@@ -279,6 +285,8 @@ const (
 	settingsInputNetworkTimeSyncHTTP
 	settingsInputUSBNetworkUplinkInterface
 	settingsInputUSBNetworkSubnetCIDR
+	settingsInputBindingTrigger
+	settingsInputBindingSend
 	settingsInputMacroName
 	settingsInputMacroKeys
 	settingsInputMacroModifiers
@@ -405,7 +413,16 @@ func New(cfg Config) (*App, error) {
 	launcherOpen := strings.TrimSpace(cfg.BaseURL) == ""
 	manager := hotkeys.NewManager()
 	manager.SetEnabled(prefs.ExperimentalGlobalHotkeys)
+	var bindings []hotkeys.CompiledBinding
+	for _, binding := range prefs.KeyBindings {
+		compiled, err := binding.Compile()
+		if err != nil {
+			return nil, fmt.Errorf("invalid key binding %q: %w", binding.Trigger, err)
+		}
+		bindings = append(bindings, compiled)
+	}
 	return &App{
+		bindings:            bindings,
 		cfg:                 cfg,
 		keyboard:            input.NewKeyboard(),
 		hotkeys:             manager,
@@ -454,9 +471,33 @@ func (a *App) shouldRunDiscovery() bool {
 	return a.allowDiscovery && a.launcherOpen && a.launcherMode == launcherModeBrowse
 }
 
+func (a *App) syncAltTabCapture() {
+	enabled := a.prefs.CaptureAltTab && !a.launcherOpen && a.ctrl != nil &&
+		a.focused && a.quick.kind == 0 && !a.settingsOpen && !a.pasteOpen && !a.mediaOpen && !a.serialConsoleOpen &&
+		a.ctrl.Snapshot().Phase == session.PhaseConnected
+	a.capture.setEnabled(enabled)
+}
+
+func (a *App) StopKeyboardCapture() { a.capture.setEnabled(false) }
+
 func (a *App) Update() error {
+	defer a.syncAltTabCapture()
 	a.syncDiscoveryLifecycle()
+	if ebiten.IsFocused() && inpututil.IsKeyJustPressed(ebiten.KeyEnter) &&
+		ebiten.IsKeyPressed(ebiten.KeyControl) && ebiten.IsKeyPressed(ebiten.KeyAlt) &&
+		!ebiten.IsKeyPressed(ebiten.KeyShift) && !ebiten.IsKeyPressed(ebiten.KeyMeta) {
+		if a.ctrl != nil {
+			a.releaseAllKeys(true)
+		}
+		a.suppressKeysUntilClear = true
+		ebiten.SetFullscreen(!ebiten.IsFullscreen())
+		return nil
+	}
 	if inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
+		if a.quick.kind != 0 {
+			a.closeQuickInput()
+			return nil
+		}
 		if a.serialConsoleOpen {
 			a.closeSerialConsoleOverlay()
 			a.revealUIFor(1200 * time.Millisecond)
@@ -496,6 +537,9 @@ func (a *App) Update() error {
 	a.syncSettingsInput()
 	nowFocused := ebiten.IsFocused()
 	if a.focused && !nowFocused {
+		if a.quick.kind != 0 {
+			a.closeQuickInput()
+		}
 		a.releaseAllKeys(true)
 		if a.relative {
 			a.relative = false
@@ -527,6 +571,14 @@ func (a *App) syncUIPointer() {
 	}
 	if a.launcherOpen {
 		a.launcherRuntime.HandlePointer(point, pressed, justPressed, justReleased)
+		return
+	}
+	if a.quick.kind != 0 {
+		if justPressed && !a.quick.bounds.contains(x, y) {
+			a.closeQuickInput()
+			return
+		}
+		a.quick.runtime.HandlePointer(point, pressed, justPressed, justReleased)
 		return
 	}
 	if a.mediaOpen {
@@ -567,7 +619,9 @@ func (a *App) syncUIPointer() {
 		}
 		return
 	}
-	a.chromeRuntime.HandlePointer(point, pressed, justPressed, justReleased)
+	if a.toolbarAlpha() > 0 && a.chromeRuntime.HandlePointer(point, pressed, justPressed, justReleased) && justPressed {
+		a.suppressMouseUntilUp = true
+	}
 }
 
 func shouldDismissOverlayOnOutsidePress(kind string) bool {
@@ -606,6 +660,9 @@ func (a *App) uploadVideoFrame(frame image.Image, at time.Time) {
 }
 
 func frameToRGBA(src image.Image) *image.RGBA {
+	if frame, ok := src.(*video.DecodedImage); ok {
+		return frame.RGBAImage()
+	}
 	bounds := src.Bounds()
 	dst := image.NewRGBA(bounds)
 	imagedraw.Draw(dst, bounds, src, bounds.Min, imagedraw.Src)
@@ -622,31 +679,21 @@ func (a *App) Draw(screen *ebiten.Image) {
 		return
 	}
 	snap := a.ctrl.Snapshot()
-	screen.Fill(a.currentTheme().Background)
-	videoArea := screen.Bounds()
+	// Keep the UI on a transparent logical surface. Composite the original
+	// decoded frame directly onto the physical screen in DrawFinalScreen.
+	screen.Clear()
 	a.mu.RLock()
 	img := a.lastImg
 	a.mu.RUnlock()
+	a.renderRect = rect{}
 	if img != nil {
-		w, h := img.Bounds().Dx(), img.Bounds().Dy()
-		op := &ebiten.DrawImageOptions{}
-		op.Filter = ebiten.FilterLinear
-		scale := min(float64(videoArea.Dx())/float64(w), float64(videoArea.Dy())/float64(h))
-		drawW := float64(w) * scale
-		drawH := float64(h) * scale
-		x := float64(videoArea.Min.X) + (float64(videoArea.Dx())-drawW)/2
-		y := float64(videoArea.Min.Y) + (float64(videoArea.Dy())-drawH)/2
-		op.GeoM.Scale(scale, scale)
-		op.GeoM.Translate(x, y)
-		screen.DrawImage(img, op)
-		a.renderRect = rect{
-			x: x,
-			y: y,
-			w: drawW,
-			h: drawH,
+		pixelRatio := 1.0
+		if a.prefs.ActualVideoSize {
+			if monitor := ebiten.Monitor(); monitor != nil {
+				pixelRatio = monitor.DeviceScaleFactor()
+			}
 		}
-	} else {
-		a.renderRect = rect{}
+		a.renderRect = videoBounds(screen.Bounds(), img.Bounds(), pixelRatio, a.prefs.ActualVideoSize)
 	}
 	a.drawTopBar(screen, snap)
 	a.drawStatusFooter(screen, snap)
@@ -658,6 +705,41 @@ func (a *App) Draw(screen *ebiten.Image) {
 	a.drawSettingsOverlay(screen, snap)
 	a.drawPasteOverlay(screen, snap)
 	a.drawSerialConsoleOverlay(screen, snap)
+	a.drawQuickInput(screen)
+}
+
+func videoBounds(window, frame image.Rectangle, pixelRatio float64, actual bool) rect {
+	scale := min(float64(window.Dx())/float64(frame.Dx()), float64(window.Dy())/float64(frame.Dy()))
+	if actual && pixelRatio > 0 {
+		scale = min(scale, 1/pixelRatio)
+	}
+	w, h := float64(frame.Dx())*scale, float64(frame.Dy())*scale
+	return rect{x: float64(window.Min.X) + (float64(window.Dx())-w)/2, y: float64(window.Min.Y) + (float64(window.Dy())-h)/2, w: w, h: h}
+}
+
+func (a *App) DrawFinalScreen(screen ebiten.FinalScreen, overlay *ebiten.Image, window ebiten.GeoM) {
+	if !a.launcherOpen && a.ctrl != nil {
+		screen.Fill(a.currentTheme().Background)
+		a.mu.RLock()
+		frame := a.lastImg
+		a.mu.RUnlock()
+		if frame != nil && a.renderRect.valid() {
+			r := a.renderRect
+			op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}
+			op.GeoM.Scale(r.w/float64(frame.Bounds().Dx()), r.h/float64(frame.Bounds().Dy()))
+			op.GeoM.Translate(r.x, r.y)
+			op.GeoM.Concat(window)
+			// At native resolution align texels to physical pixels, including
+			// when centering the frame leaves a half-pixel margin.
+			if math.Abs(op.GeoM.Element(0, 0)-1) < 1e-6 && math.Abs(op.GeoM.Element(1, 1)-1) < 1e-6 {
+				x, y := op.GeoM.Apply(0, 0)
+				op.GeoM.Translate(math.Round(x)-x, math.Round(y)-y)
+				op.Filter = ebiten.FilterNearest
+			}
+			screen.DrawImage(frame, op)
+		}
+	}
+	ebiten.DefaultDrawFinalScreen(screen, overlay, window)
 }
 
 func (a *App) Layout(outsideWidth, outsideHeight int) (int, int) {
@@ -670,6 +752,12 @@ func (a *App) Layout(outsideWidth, outsideHeight int) (int, int) {
 }
 
 func (a *App) syncKeyboard() {
+	if a.quick.kind != 0 {
+		if a.quick.kind == iconKeyboard && a.focused {
+			a.syncVirtualKeys(time.Now())
+		}
+		return
+	}
 	if !a.focused || a.settingsOpen || a.pasteOpen || a.mediaOpen || a.serialConsoleOpen || a.ctrl.Snapshot().Phase != session.PhaseConnected {
 		if a.hotkeys != nil {
 			a.hotkeys.Reset()
@@ -690,6 +778,17 @@ func (a *App) syncKeyboard() {
 	for _, rawKey := range rawKeys {
 		if key, ok := toInputKey(rawKey); ok {
 			keys = append(keys, key)
+		}
+	}
+	for _, binding := range a.bindings {
+		if binding.Matches(keys) {
+			a.releaseAllKeys(true)
+			a.suppressKeysUntilClear = true
+			if err := a.ctrl.ExecuteShortcut(binding.Steps); err != nil {
+				log := logging.Subsystem("app")
+				log.Error().Err(err).Msg("send keyboard shortcut")
+			}
+			return
 		}
 	}
 	if a.handleExperimentalHotkeys(keys) {
@@ -729,7 +828,7 @@ func (a *App) syncMouse() {
 	x, y := ebiten.CursorPosition()
 	windowX, windowY, windowPositionKnown := currentWindowPosition()
 	buttons := currentMouseButtons(ebiten.IsMouseButtonPressed)
-	if a.settingsOpen || a.pasteOpen || a.mediaOpen || a.serialConsoleOpen || snapshot.Phase != session.PhaseConnected {
+	if a.quick.kind != 0 || a.settingsOpen || a.pasteOpen || a.mediaOpen || a.serialConsoleOpen || snapshot.Phase != session.PhaseConnected {
 		if buttons != a.lastButtons {
 			log.Trace().
 				Int("x", x).
@@ -1454,6 +1553,8 @@ func (a *App) setMouseRelative(relative bool) {
 
 func (a *App) applyCursorMode() {
 	switch {
+	case a.quick.kind != 0:
+		ebiten.SetCursorMode(ebiten.CursorModeVisible)
 	case a.settingsOpen:
 		ebiten.SetCursorMode(ebiten.CursorModeVisible)
 	case a.pasteOpen:
@@ -1464,7 +1565,7 @@ func (a *App) applyCursorMode() {
 		ebiten.SetCursorMode(ebiten.CursorModeVisible)
 	case a.relative:
 		ebiten.SetCursorMode(ebiten.CursorModeCaptured)
-	case a.hideCursor:
+	case a.hideCursor && !a.overToolbar:
 		ebiten.SetCursorMode(ebiten.CursorModeHidden)
 	default:
 		ebiten.SetCursorMode(ebiten.CursorModeVisible)
@@ -1514,6 +1615,10 @@ func (a *App) syncMQTTEditorLocked(settings session.MQTTSettings) {
 
 func (a *App) currentSettingsTextValue() *string {
 	switch a.settingsInputFocus {
+	case settingsInputBindingTrigger:
+		return &a.bindingEditor.draft.Trigger
+	case settingsInputBindingSend:
+		return &a.bindingEditor.draft.Send
 	case settingsInputJigglerCron:
 		return &a.jigglerEditorConfig.ScheduleCronTab
 	case settingsInputJigglerTimezone:
@@ -2075,6 +2180,12 @@ func (a *App) syncSettingsInput() {
 	a.syncFocusedTextInput()
 	if inpututil.IsKeyJustPressed(ebiten.KeyTab) {
 		switch a.settingsSection {
+		case sectionKeyboard:
+			if a.settingsInputFocus == settingsInputBindingTrigger {
+				a.settingsInputFocus = settingsInputBindingSend
+			} else {
+				a.settingsInputFocus = settingsInputBindingTrigger
+			}
 		case sectionMouse:
 			if !a.jigglerEditorOpen {
 				return
@@ -2699,6 +2810,10 @@ func (a *App) invokeAction(id string) {
 		})
 	case "macro_create":
 		a.setMacroEditorMode(macroEditorModeCreate, nil)
+	case "binding_trigger":
+		a.settingsInputFocus = settingsInputBindingTrigger
+	case "binding_send":
+		a.settingsInputFocus = settingsInputBindingSend
 	case "macro_focus_name":
 		a.settingsInputFocus = settingsInputMacroName
 	case "macro_focus_keys":
@@ -2789,6 +2904,9 @@ func (a *App) invokeAction(id string) {
 				return
 			}
 			a.settingsSection = section
+			if section != sectionKeyboard {
+				a.closeBindingEditor()
+			}
 			if section != sectionMouse {
 				a.closeJigglerEditor()
 			}
@@ -3567,8 +3685,24 @@ func (a *App) syncChromeVisibility() {
 		return
 	}
 	snap := a.ctrl.Snapshot()
-	hotZone := a.chromeRevealZone(a.lastWidth, a.lastHeight, snap)
+	hotZone := a.chromeRevealZone(a.lastWidth, a.lastHeight, snap, ebiten.IsFullscreen())
 	x, y := ebiten.CursorPosition()
+	overToolbar := false
+	if !a.prefs.HideHeaderBar && !a.relative {
+		for _, button := range a.chromeButtons {
+			if button.rect.contains(x, y) {
+				overToolbar = true
+				break
+			}
+		}
+	}
+	if overToolbar {
+		a.revealUIFor(1600 * time.Millisecond)
+	}
+	if overToolbar != a.overToolbar {
+		a.overToolbar = overToolbar
+		a.applyCursorMode()
+	}
 	if x != a.lastUIX || y != a.lastUIY {
 		if hotZone.contains(x, y) || a.settingsOpen || a.pasteOpen || a.mediaOpen || a.serialConsoleOpen {
 			a.revealUIFor(1600 * time.Millisecond)
@@ -3606,6 +3740,9 @@ func (a *App) syncSessionState() {
 		return
 	}
 	if a.lastPhase == session.PhaseConnected && phase != session.PhaseConnected {
+		if a.quick.kind != 0 {
+			a.closeQuickInput()
+		}
 		a.resetConnectionHardwareState()
 		if a.pasteOpen {
 			a.pasteOpen = false

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"image/color"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -35,6 +36,8 @@ const (
 	iconSettings                   // settings
 	iconFullscreen                 // fullscreen
 	iconClose                      // close
+	iconKeyboard                   // keyboard
+	iconMacros                     // macros
 )
 
 type chromeButton struct {
@@ -195,6 +198,10 @@ func uiIcon(kind iconKind) ui.IconKind {
 		return ui.IconPower
 	case iconSettings:
 		return ui.IconSettings
+	case iconKeyboard:
+		return ui.IconKeyboard
+	case iconMacros:
+		return ui.IconMacros
 	case iconFullscreen:
 		return ui.IconFullscreen
 	default:
@@ -378,7 +385,7 @@ func (a *App) revealUIFor(d time.Duration) {
 	}
 }
 
-func (a *App) layoutChromeButtons(width, height int, snap session.Snapshot) []chromeButton {
+func (a *App) layoutChromeButtons(width, height int, snap session.Snapshot, fullscreen bool) []chromeButton {
 	defs := make([]chromeButton, 0, 5)
 	if snap.Phase != session.PhaseConnected {
 		defs = append(defs, chromeButton{id: "reconnect", hint: reconnectLabel(snap.Phase), icon: iconReconnect, enabled: true, onClick: func() {
@@ -421,7 +428,9 @@ func (a *App) layoutChromeButtons(width, height int, snap session.Snapshot) []ch
 	}
 	defs = append(defs,
 		chromeButton{id: "stats", hint: "Connection stats", icon: iconStats, enabled: true, active: a.statsOpen, onClick: func() { a.statsOpen = !a.statsOpen }},
-		chromeButton{id: "fullscreen", hint: "Toggle fullscreen", icon: iconFullscreen, enabled: true, active: ebiten.IsFullscreen(), onClick: func() { ebiten.SetFullscreen(!ebiten.IsFullscreen()) }},
+		chromeButton{id: "virtual_keyboard", hint: "Virtual keyboard", icon: iconKeyboard, enabled: snap.Phase == session.PhaseConnected, onClick: func() { a.openQuickInput(iconKeyboard) }},
+		chromeButton{id: "quick_macros", hint: "Quick macros", icon: iconMacros, enabled: snap.Phase == session.PhaseConnected, onClick: func() { a.openQuickInput(iconMacros) }},
+		chromeButton{id: "fullscreen", hint: "Toggle fullscreen (Ctrl+Alt+Enter)", icon: iconFullscreen, enabled: true, active: ebiten.IsFullscreen(), onClick: func() { ebiten.SetFullscreen(!ebiten.IsFullscreen()) }},
 		chromeButton{id: "settings", hint: "Settings", icon: iconSettings, enabled: true, active: a.settingsOpen, onClick: func() {
 			if a.settingsOpen {
 				a.closeSettingsOverlay()
@@ -441,13 +450,17 @@ func (a *App) layoutChromeButtons(width, height int, snap session.Snapshot) []ch
 	const gap = 8.0
 	totalW := size
 	totalH := size
-	horizontal := a.prefs.ChromeLayout != chromeLayoutVertical
+	anchor, layout := a.prefs.ChromeAnchor, a.prefs.ChromeLayout
+	if !fullscreen {
+		anchor, layout = chromeAnchorTopRight, chromeLayoutHorizontal
+	}
+	horizontal := layout != chromeLayoutVertical
 	if horizontal {
 		totalW = (size * float64(len(defs))) + (gap * float64(len(defs)-1))
 	} else {
 		totalH = (size * float64(len(defs))) + (gap * float64(len(defs)-1))
 	}
-	x, y := chromeAnchorOrigin(a.prefs.ChromeAnchor, float64(width), float64(height), totalW, totalH)
+	x, y := chromeAnchorOrigin(anchor, float64(width), float64(height), totalW, totalH)
 	out := make([]chromeButton, len(defs))
 	for i, def := range defs {
 		btnX := x
@@ -463,8 +476,8 @@ func (a *App) layoutChromeButtons(width, height int, snap session.Snapshot) []ch
 	return out
 }
 
-func (a *App) chromeRevealZone(width, height int, snap session.Snapshot) rect {
-	buttons := a.layoutChromeButtons(width, height, snap)
+func (a *App) chromeRevealZone(width, height int, snap session.Snapshot, fullscreen bool) rect {
+	buttons := a.layoutChromeButtons(width, height, snap, fullscreen)
 	if len(buttons) == 0 {
 		return rect{}
 	}
@@ -517,15 +530,22 @@ func chromeAnchorOrigin(anchor ChromeAnchor, width, height, clusterW, clusterH f
 	}
 }
 
+func (a *App) toolbarAlpha() float64 {
+	if a.prefs.HideHeaderBar {
+		return 0
+	}
+	if !ebiten.IsFullscreen() {
+		return 1
+	}
+	return a.uiAlpha()
+}
+
 func (a *App) drawTopBar(screen *ebiten.Image, snap session.Snapshot) {
-	alpha := a.uiAlpha()
+	alpha := a.toolbarAlpha()
 	if alpha <= 0 {
 		return
 	}
-	if a.prefs.HideHeaderBar {
-		return
-	}
-	buttons := a.layoutChromeButtons(screen.Bounds().Dx(), screen.Bounds().Dy(), snap)
+	buttons := a.layoutChromeButtons(screen.Bounds().Dx(), screen.Bounds().Dy(), snap, ebiten.IsFullscreen())
 	a.chromeButtons = buttons
 	a.drawUIRoot(screen, &a.chromeRuntime, func(chromeButton) {}, chromeButtonsElement{
 		buttons: buttons,
@@ -534,11 +554,8 @@ func (a *App) drawTopBar(screen *ebiten.Image, snap session.Snapshot) {
 }
 
 func (a *App) drawHint(screen *ebiten.Image) {
-	alpha := a.uiAlpha()
+	alpha := a.toolbarAlpha()
 	if alpha <= 0 {
-		return
-	}
-	if a.prefs.HideHeaderBar {
 		return
 	}
 	x, y := ebiten.CursorPosition()
@@ -1431,6 +1448,8 @@ func (a *App) loadSettingsSection(section settingsSection, seq uint64) error {
 		state := macrosState{Loading: false}
 		if macros, callErr := a.ctrl.GetKeyboardMacros(ctx); callErr == nil {
 			state.Macros = macros
+		} else {
+			state.Error = callErr.Error()
 		}
 		if state.Macros == nil {
 			state.Macros = []session.KeyboardMacro{}
@@ -1874,7 +1893,7 @@ func (a *App) settingsMouseBody(snap session.Snapshot) ui.Element {
 	rightChildren := []ui.Child{}
 	if state.Loading {
 		rightChildren = append(rightChildren,
-			ui.Fixed(ui.Label{Text: "Loading jiggler state…", Size: 13, Color: a.currentTheme().Body}),
+			ui.Fixed(ui.Label{Text: "Loading jiggler stateÃ¢â‚¬Â¦", Size: 13, Color: a.currentTheme().Body}),
 		)
 	} else {
 		rightChildren = append(rightChildren,
@@ -1952,7 +1971,7 @@ func (a *App) settingsMouseBody(snap session.Snapshot) ui.Element {
 		statusColor := a.currentTheme().WarningStroke
 		switch {
 		case jiggler.Pending:
-			statusText = "Applying…"
+			statusText = "ApplyingÃ¢â‚¬Â¦"
 		case jiggler.Error != "":
 			statusText = jiggler.Error
 			statusColor = a.currentTheme().Error
@@ -2083,7 +2102,7 @@ func (a *App) settingsGeneralBody(snap session.Snapshot) ui.Element {
 	autoUpdate := a.settingsAction(settingsGroupAutoUpdate)
 	updateChildren = append(updateChildren, ui.Fixed(ui.Spacer{H: 18}), ui.Fixed(settingsSectionLabelElement("Auto updates")), ui.Fixed(ui.Spacer{H: 8}))
 	if state.Loading {
-		updateChildren = append(updateChildren, ui.Fixed(ui.Label{Text: "Loading…", Size: 12, Color: a.currentTheme().Muted}))
+		updateChildren = append(updateChildren, ui.Fixed(ui.Label{Text: "LoadingÃ¢â‚¬Â¦", Size: 12, Color: a.currentTheme().Muted}))
 	} else {
 		updateChildren = append(updateChildren,
 			ui.Fixed(ui.Row{AlignY: ui.AlignCenter, Children: []ui.Child{
@@ -2109,7 +2128,7 @@ func (a *App) settingsGeneralBody(snap session.Snapshot) ui.Element {
 		)
 		switch {
 		case autoUpdate.Pending:
-			updateChildren = append(updateChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("Applying…", a.currentTheme().WarningStroke)))
+			updateChildren = append(updateChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("ApplyingÃ¢â‚¬Â¦", a.currentTheme().WarningStroke)))
 		case autoUpdate.Error != "":
 			updateChildren = append(updateChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement(autoUpdate.Error, a.currentTheme().Error)))
 		}
@@ -2124,7 +2143,7 @@ func (a *App) settingsGeneralBody(snap session.Snapshot) ui.Element {
 				Children: []ui.Child{
 					ui.Fixed(ui.Spinner{Size: 14, Color: a.currentTheme().AccentText}),
 					ui.Fixed(ui.Spacer{W: 10}),
-					ui.Fixed(ui.Label{Text: "Checking latest versions…", Size: 12, Color: a.currentTheme().AccentText}),
+					ui.Fixed(ui.Label{Text: "Checking latest versionsÃ¢â‚¬Â¦", Size: 12, Color: a.currentTheme().AccentText}),
 				},
 			}),
 		)
@@ -2134,7 +2153,7 @@ func (a *App) settingsGeneralBody(snap session.Snapshot) ui.Element {
 	installState := a.settingsAction(settingsGroupUpdateInstall)
 	switch {
 	case installState.Pending:
-		updateChildren = append(updateChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("Starting update…", a.currentTheme().WarningStroke)))
+		updateChildren = append(updateChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("Starting updateÃ¢â‚¬Â¦", a.currentTheme().WarningStroke)))
 	case installState.Error != "":
 		updateChildren = append(updateChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement(installState.Error, a.currentTheme().Error)))
 	case a.updateActionMessage != "":
@@ -2236,9 +2255,10 @@ func (a *App) settingsKeyboardBody(snap session.Snapshot) ui.Element {
 		ui.Fixed(ui.Spacer{H: 10}),
 		ui.Fixed(ui.Wrap{Children: buttons, Spacing: 10, LineSpacing: 8}),
 	}
+	children = append(a.keyBindingControls(), children...)
 	switch {
 	case layoutState.Pending:
-		children = append(children, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("Applying…", a.currentTheme().WarningStroke)))
+		children = append(children, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("ApplyingÃ¢â‚¬Â¦", a.currentTheme().WarningStroke)))
 	case layoutState.Error != "":
 		children = append(children, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement(layoutState.Error, a.currentTheme().Error)))
 	}
@@ -2247,6 +2267,13 @@ func (a *App) settingsKeyboardBody(snap session.Snapshot) ui.Element {
 		ui.Fixed(settingsSectionLabelElement("Shortcut chords")),
 		ui.Fixed(ui.Spacer{H: 8}),
 	)
+	if runtime.GOOS == "windows" {
+		children = append(children, ui.Fixed(settingsToggleRowControl("Send Alt+Tab to remote PC", settingsActionVisual{Enabled: true, Active: a.prefs.CaptureAltTab}, func() {
+			a.prefs.CaptureAltTab = !a.prefs.CaptureAltTab
+			a.savePreferences()
+		})))
+	}
+
 	for i, registration := range registrations {
 		if i > 0 {
 			children = append(children, ui.Fixed(ui.Spacer{H: 10}))
@@ -2274,6 +2301,8 @@ func (a *App) settingsVideoBody(snap session.Snapshot) ui.Element {
 	a.mu.RUnlock()
 	qualityState := a.settingsAction(settingsGroupVideoQuality)
 	streamChildren := []ui.Child{
+		ui.Fixed(settingsToggleRowControl("Actual video size (1:1 when it fits)", settingsActionVisual{Enabled: true, Active: a.prefs.ActualVideoSize}, func() { a.prefs.ActualVideoSize = !a.prefs.ActualVideoSize; a.savePreferences() })),
+		ui.Fixed(ui.Spacer{H: 12}),
 		ui.Fixed(settingsSectionLabelElement("Quality preset")),
 		ui.Fixed(ui.Spacer{H: 8}),
 		ui.Fixed(ui.Wrap{Children: []ui.Element{
@@ -2318,13 +2347,13 @@ func (a *App) settingsVideoBody(snap session.Snapshot) ui.Element {
 	)
 	switch {
 	case qualityState.Pending:
-		streamChildren = append(streamChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("Applying…", a.currentTheme().WarningStroke)))
+		streamChildren = append(streamChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("ApplyingÃ¢â‚¬Â¦", a.currentTheme().WarningStroke)))
 	case qualityState.Error != "":
 		streamChildren = append(streamChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement(qualityState.Error, a.currentTheme().Error)))
 	}
 	switch {
 	case codecState.Pending:
-		streamChildren = append(streamChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("Updating codec…", a.currentTheme().WarningStroke)))
+		streamChildren = append(streamChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("Updating codecÃ¢â‚¬Â¦", a.currentTheme().WarningStroke)))
 	case codecState.Error != "":
 		streamChildren = append(streamChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement(codecState.Error, a.currentTheme().Error)))
 	}
@@ -2377,7 +2406,7 @@ func (a *App) settingsVideoBody(snap session.Snapshot) ui.Element {
 	}
 	switch {
 	case edidState.Pending:
-		edidChildren = append(edidChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("Applying EDID…", a.currentTheme().WarningStroke)))
+		edidChildren = append(edidChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("Applying EDIDÃ¢â‚¬Â¦", a.currentTheme().WarningStroke)))
 	case edidState.Error != "":
 		edidChildren = append(edidChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement(edidState.Error, a.currentTheme().Error)))
 	}
@@ -2402,7 +2431,7 @@ func (a *App) settingsHardwareBody() ui.Element {
 	a.mu.RUnlock()
 	if state.Loading {
 		return settingsTwoPane(
-			settingsCardElement("Display", ui.Label{Text: "Loading hardware state…", Size: 13, Color: a.currentTheme().Body}),
+			settingsCardElement("Display", ui.Label{Text: "Loading hardware stateÃ¢â‚¬Â¦", Size: 13, Color: a.currentTheme().Body}),
 			48,
 			settingsCardElement("USB", ui.Spacer{}),
 			52,
@@ -2477,13 +2506,13 @@ func (a *App) settingsHardwareBody() ui.Element {
 
 	switch {
 	case rotateState.Pending:
-		displayChildren = append(displayChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("Applying…", a.currentTheme().WarningStroke)))
+		displayChildren = append(displayChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("ApplyingÃ¢â‚¬Â¦", a.currentTheme().WarningStroke)))
 	case rotateState.Error != "":
 		displayChildren = append(displayChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement(rotateState.Error, a.currentTheme().Error)))
 	}
 	switch {
 	case backlightState.Pending:
-		displayChildren = append(displayChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("Updating display settings…", a.currentTheme().WarningStroke)))
+		displayChildren = append(displayChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("Updating display settingsÃ¢â‚¬Â¦", a.currentTheme().WarningStroke)))
 	case backlightState.Error != "":
 		displayChildren = append(displayChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement(backlightState.Error, a.currentTheme().Error)))
 	}
@@ -2542,13 +2571,13 @@ func (a *App) settingsHardwareBody() ui.Element {
 	}
 	switch {
 	case usbState.Pending:
-		usbChildren = append(usbChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("Applying…", a.currentTheme().WarningStroke)))
+		usbChildren = append(usbChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("ApplyingÃ¢â‚¬Â¦", a.currentTheme().WarningStroke)))
 	case usbState.Error != "":
 		usbChildren = append(usbChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement(usbState.Error, a.currentTheme().Error)))
 	}
 	switch {
 	case usbDevicesState.Pending:
-		usbChildren = append(usbChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("Applying…", a.currentTheme().WarningStroke)))
+		usbChildren = append(usbChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("ApplyingÃ¢â‚¬Â¦", a.currentTheme().WarningStroke)))
 	case usbDevicesState.Error != "":
 		usbChildren = append(usbChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement(usbDevicesState.Error, a.currentTheme().Error)))
 	}
@@ -2616,7 +2645,7 @@ func (a *App) settingsHardwareBody() ui.Element {
 		)
 		switch {
 		case usbNetworkState.Pending:
-			usbNetworkChildren = append(usbNetworkChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("Saving…", a.currentTheme().WarningStroke)))
+			usbNetworkChildren = append(usbNetworkChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("SavingÃ¢â‚¬Â¦", a.currentTheme().WarningStroke)))
 		case usbNetworkState.Error != "":
 			usbNetworkChildren = append(usbNetworkChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement(usbNetworkState.Error, a.currentTheme().Error)))
 		}
@@ -2635,7 +2664,7 @@ func (a *App) settingsATXBody(snap session.Snapshot) ui.Element {
 		activeExtension = snap.ActiveExtension
 	}
 	if state.Loading {
-		return settingsCardElement("Extensions", ui.Label{Text: "Loading extension state…", Size: 13, Color: a.currentTheme().Body})
+		return settingsCardElement("Extensions", ui.Label{Text: "Loading extension stateÃ¢â‚¬Â¦", Size: 13, Color: a.currentTheme().Body})
 	}
 
 	selectorChildren := []ui.Child{
@@ -2660,7 +2689,7 @@ func (a *App) settingsATXBody(snap session.Snapshot) ui.Element {
 	}
 	switch {
 	case extensionState.Pending:
-		selectorChildren = append(selectorChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("Switching active extension…", a.currentTheme().WarningStroke)))
+		selectorChildren = append(selectorChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("Switching active extensionÃ¢â‚¬Â¦", a.currentTheme().WarningStroke)))
 	case extensionState.Error != "":
 		selectorChildren = append(selectorChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement(extensionState.Error, a.currentTheme().Error)))
 	}
@@ -2723,7 +2752,7 @@ func (a *App) settingsATXExtensionCard(state *session.ATXState, snapshot *sessio
 	)
 	switch {
 	case actionState.Pending:
-		children = append(children, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("Sending ATX action…", a.currentTheme().WarningStroke)))
+		children = append(children, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("Sending ATX actionÃ¢â‚¬Â¦", a.currentTheme().WarningStroke)))
 	case actionState.Error != "":
 		children = append(children, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement(actionState.Error, a.currentTheme().Error)))
 	}
@@ -2782,7 +2811,7 @@ func (a *App) settingsDCExtensionCard(state *session.DCPowerState) ui.Element {
 	}
 	switch {
 	case actionState.Pending:
-		children = append(children, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("Applying DC power change…", a.currentTheme().WarningStroke)))
+		children = append(children, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("Applying DC power changeÃ¢â‚¬Â¦", a.currentTheme().WarningStroke)))
 	case actionState.Error != "":
 		children = append(children, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement(actionState.Error, a.currentTheme().Error)))
 	}
@@ -2935,13 +2964,13 @@ func (a *App) settingsSerialExtensionCard(settings *session.SerialSettings, hist
 	}
 	switch {
 	case state.Pending:
-		children = append(children, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("Saving serial settings…", a.currentTheme().WarningStroke)))
+		children = append(children, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("Saving serial settingsÃ¢â‚¬Â¦", a.currentTheme().WarningStroke)))
 	case state.Error != "":
 		children = append(children, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement(state.Error, a.currentTheme().Error)))
 	}
 	switch {
 	case commandState.Pending:
-		children = append(children, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("Sending serial command…", a.currentTheme().WarningStroke)))
+		children = append(children, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("Sending serial commandÃ¢â‚¬Â¦", a.currentTheme().WarningStroke)))
 	case commandState.Error != "":
 		children = append(children, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement(commandState.Error, a.currentTheme().Error)))
 	}
@@ -2955,7 +2984,7 @@ func (a *App) settingsAccessBody() ui.Element {
 	localAuthState := a.settingsAction(settingsGroupLocalAuth)
 	if state.Loading {
 		return settingsTwoPane(
-			settingsCardElement("Local Access", ui.Label{Text: "Loading access state…", Size: 13, Color: a.currentTheme().Body}),
+			settingsCardElement("Local Access", ui.Label{Text: "Loading access stateÃ¢â‚¬Â¦", Size: 13, Color: a.currentTheme().Body}),
 			50,
 			settingsCardElement("Remote Access", ui.Spacer{}),
 			50,
@@ -2985,7 +3014,7 @@ func (a *App) settingsAccessBody() ui.Element {
 	case localAuthState.Pending:
 		localChildren = append(localChildren,
 			ui.Fixed(ui.Spacer{H: 12}),
-			ui.Fixed(settingsStatusElement("Saving…", a.currentTheme().WarningStroke)),
+			ui.Fixed(settingsStatusElement("SavingÃ¢â‚¬Â¦", a.currentTheme().WarningStroke)),
 		)
 	case localAuthState.Error != "":
 		localChildren = append(localChildren,
@@ -3043,7 +3072,7 @@ func (a *App) settingsAccessBody() ui.Element {
 	}
 	switch {
 	case tlsState.Pending:
-		tlsChildren = append(tlsChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("Applying…", a.currentTheme().WarningStroke)))
+		tlsChildren = append(tlsChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("ApplyingÃ¢â‚¬Â¦", a.currentTheme().WarningStroke)))
 	case tlsState.Error != "":
 		tlsChildren = append(tlsChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement(tlsState.Error, a.currentTheme().Error)))
 	}
@@ -3186,7 +3215,7 @@ func (a *App) settingsNetworkBody() ui.Element {
 	refreshState := a.settingsAction(settingsGroupNetworkRefresh)
 	editorChildren := []ui.Child{}
 	if state.Loading && !a.networkEditorLoaded {
-		editorChildren = append(editorChildren, ui.Fixed(ui.Label{Text: "Loading network settings…", Size: 13, Color: a.currentTheme().Body}))
+		editorChildren = append(editorChildren, ui.Fixed(ui.Label{Text: "Loading network settingsÃ¢â‚¬Â¦", Size: 13, Color: a.currentTheme().Body}))
 	} else {
 		editorChildren = append(editorChildren,
 			ui.Fixed(settingsSectionLabelElement("Hostname")), ui.Fixed(ui.Spacer{H: 8}),
@@ -3281,13 +3310,13 @@ func (a *App) settingsNetworkBody() ui.Element {
 	}
 	switch {
 	case saveState.Pending:
-		editorChildren = append(editorChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("Saving…", a.currentTheme().WarningStroke)))
+		editorChildren = append(editorChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("SavingÃ¢â‚¬Â¦", a.currentTheme().WarningStroke)))
 	case saveState.Error != "":
 		editorChildren = append(editorChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement(saveState.Error, a.currentTheme().Error)))
 	}
 	switch {
 	case renewState.Pending:
-		editorChildren = append(editorChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("Renewing DHCP lease…", a.currentTheme().WarningStroke)))
+		editorChildren = append(editorChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("Renewing DHCP leaseÃ¢â‚¬Â¦", a.currentTheme().WarningStroke)))
 	case renewState.Error != "":
 		editorChildren = append(editorChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement(renewState.Error, a.currentTheme().Error)))
 	}
@@ -3341,7 +3370,7 @@ func (a *App) settingsNetworkBody() ui.Element {
 	}
 	switch {
 	case refreshState.Pending:
-		serviceChildren = append(serviceChildren, ui.Fixed(ui.Spacer{H: 8}), ui.Fixed(settingsStatusElement("Refreshing…", a.currentTheme().WarningStroke)))
+		serviceChildren = append(serviceChildren, ui.Fixed(ui.Spacer{H: 8}), ui.Fixed(settingsStatusElement("RefreshingÃ¢â‚¬Â¦", a.currentTheme().WarningStroke)))
 	case refreshState.Error != "":
 		serviceChildren = append(serviceChildren, ui.Fixed(ui.Spacer{H: 8}), ui.Fixed(settingsStatusElement(refreshState.Error, a.currentTheme().Error)))
 	case state.PublicIPError != "":
@@ -3513,7 +3542,7 @@ func (a *App) settingsMacrosBody() ui.Element {
 		ui.Fixed(settingsActionElement("macro_create", "Add Macro", settingsActionVisual{Enabled: !macroState.Pending}, 0)),
 	}
 	if state.Loading {
-		listChildren = append(listChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(ui.Label{Text: "Loading macros…", Size: 13, Color: a.currentTheme().Body}))
+		listChildren = append(listChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(ui.Label{Text: "Loading macrosÃ¢â‚¬Â¦", Size: 13, Color: a.currentTheme().Body}))
 	} else if len(state.Macros) == 0 {
 		listChildren = append(listChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(ui.Paragraph{Text: "No keyboard macros are saved on this device yet.", Size: 12, Color: a.currentTheme().Muted}))
 	} else {
@@ -3543,7 +3572,7 @@ func (a *App) settingsMacrosBody() ui.Element {
 	}
 	switch {
 	case macroState.Pending:
-		listChildren = append(listChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("Saving macros…", a.currentTheme().WarningStroke)))
+		listChildren = append(listChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("Saving macrosÃ¢â‚¬Â¦", a.currentTheme().WarningStroke)))
 	case macroState.Error != "":
 		listChildren = append(listChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement(macroState.Error, a.currentTheme().Error)))
 	}
@@ -3625,7 +3654,7 @@ func (a *App) settingsMQTTBody() ui.Element {
 
 	settingsChildren := []ui.Child{}
 	if state.Loading && !a.mqttEditorLoaded {
-		settingsChildren = append(settingsChildren, ui.Fixed(ui.Label{Text: "Loading MQTT settings…", Size: 13, Color: a.currentTheme().Body}))
+		settingsChildren = append(settingsChildren, ui.Fixed(ui.Label{Text: "Loading MQTT settingsÃ¢â‚¬Â¦", Size: 13, Color: a.currentTheme().Body}))
 	} else {
 		settingsChildren = append(settingsChildren,
 			ui.Fixed(settingsToggleRowElement("mqtt_enabled_toggle", "Enable MQTT", settingsActionVisual{Enabled: !saveState.Pending && !testState.Pending, Active: a.mqttEditor.Enabled})),
@@ -3669,11 +3698,11 @@ func (a *App) settingsMQTTBody() ui.Element {
 		)
 		switch {
 		case saveState.Pending:
-			settingsChildren = append(settingsChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("Saving…", a.currentTheme().WarningStroke)))
+			settingsChildren = append(settingsChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("SavingÃ¢â‚¬Â¦", a.currentTheme().WarningStroke)))
 		case saveState.Error != "":
 			settingsChildren = append(settingsChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement(saveState.Error, a.currentTheme().Error)))
 		case testState.Pending:
-			settingsChildren = append(settingsChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("Testing…", a.currentTheme().WarningStroke)))
+			settingsChildren = append(settingsChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("TestingÃ¢â‚¬Â¦", a.currentTheme().WarningStroke)))
 		case testState.Error != "":
 			settingsChildren = append(settingsChildren, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement(testState.Error, a.currentTheme().Error)))
 		}
@@ -3718,7 +3747,7 @@ func (a *App) settingsAdvancedBody() ui.Element {
 	a.mu.RUnlock()
 	children := []ui.Child{}
 	if state.Loading {
-		children = append(children, ui.Fixed(ui.Label{Text: "Loading advanced state…", Size: 13, Color: a.currentTheme().Body}))
+		children = append(children, ui.Fixed(ui.Label{Text: "Loading advanced stateÃ¢â‚¬Â¦", Size: 13, Color: a.currentTheme().Body}))
 	} else {
 		children = append(children,
 			ui.Fixed(settingsKeyValueElement("Developer Mode", boolPtrWord(state.State.DevMode), 128)),
@@ -3745,7 +3774,7 @@ func (a *App) settingsAdvancedBody() ui.Element {
 			)
 			switch {
 			case devChannelState.Pending:
-				children = append(children, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("Applying…", a.currentTheme().WarningStroke)))
+				children = append(children, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("ApplyingÃ¢â‚¬Â¦", a.currentTheme().WarningStroke)))
 			case devChannelState.Error != "":
 				children = append(children, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement(devChannelState.Error, a.currentTheme().Error)))
 			}
@@ -3762,7 +3791,7 @@ func (a *App) settingsAdvancedBody() ui.Element {
 			)
 			switch {
 			case loopbackState.Pending:
-				children = append(children, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("Applying…", a.currentTheme().WarningStroke)))
+				children = append(children, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("ApplyingÃ¢â‚¬Â¦", a.currentTheme().WarningStroke)))
 			case loopbackState.Error != "":
 				children = append(children, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement(loopbackState.Error, a.currentTheme().Error)))
 			}
@@ -3779,7 +3808,7 @@ func (a *App) settingsAdvancedBody() ui.Element {
 			)
 			switch {
 			case devModeState.Pending:
-				children = append(children, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("Applying…", a.currentTheme().WarningStroke)))
+				children = append(children, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("ApplyingÃ¢â‚¬Â¦", a.currentTheme().WarningStroke)))
 			case devModeState.Error != "":
 				children = append(children, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement(devModeState.Error, a.currentTheme().Error)))
 			}
@@ -3801,7 +3830,7 @@ func (a *App) settingsAdvancedBody() ui.Element {
 		)
 		switch {
 		case sshState.Pending:
-			children = append(children, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("Saving…", a.currentTheme().WarningStroke)))
+			children = append(children, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("SavingÃ¢â‚¬Â¦", a.currentTheme().WarningStroke)))
 		case sshState.Error != "":
 			children = append(children, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement(sshState.Error, a.currentTheme().Error)))
 		}
@@ -3825,7 +3854,7 @@ func (a *App) settingsAdvancedBody() ui.Element {
 		factoryResetState := a.settingsAction(settingsGroupFactoryReset)
 		switch {
 		case factoryResetState.Pending:
-			children = append(children, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("Resetting…", a.currentTheme().WarningStroke)))
+			children = append(children, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement("ResettingÃ¢â‚¬Â¦", a.currentTheme().WarningStroke)))
 		case factoryResetState.Error != "":
 			children = append(children, ui.Fixed(ui.Spacer{H: 12}), ui.Fixed(settingsStatusElement(factoryResetState.Error, a.currentTheme().Error)))
 		case a.factoryResetMessage != "":
@@ -3917,7 +3946,7 @@ func (a *App) settingsPlannedBody(section settingsSection) ui.Element {
 	for _, item := range current.items {
 		children = append(children,
 			ui.Fixed(ui.Spacer{H: 8}),
-			ui.Fixed(ui.Paragraph{Text: "• " + item, Size: 12, Color: a.currentTheme().Body}),
+			ui.Fixed(ui.Paragraph{Text: "Ã¢â‚¬Â¢ " + item, Size: 12, Color: a.currentTheme().Body}),
 		)
 	}
 	children = append(children,

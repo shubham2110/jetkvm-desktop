@@ -6,23 +6,28 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/lkarlslund/jetkvm-desktop/pkg/hotkeys"
 )
 
 type Preferences struct {
-	Theme                     Theme          `json:"theme"`
-	PinChrome                 bool           `json:"pin_chrome"`
-	HideHeaderBar             bool           `json:"hide_header_bar"`
-	HideStatusBar             bool           `json:"hide_status_bar"`
-	ChromeAnchor              ChromeAnchor   `json:"chrome_anchor"`
-	ChromeLayout              ChromeLayout   `json:"chrome_layout"`
-	HideCursor                bool           `json:"hide_cursor"`
-	InvertScroll              bool           `json:"invert_scroll"`
-	ShowPressedKeys           bool           `json:"show_pressed_keys"`
-	ExperimentalGlobalHotkeys bool           `json:"experimental_global_hotkeys"`
-	AbsoluteSideButtonsViaRel bool           `json:"absolute_side_buttons_via_relative"`
-	ScrollThrottle            ScrollThrottle `json:"scroll_throttle"`
-	ScrollThrottleMs          int            `json:"scroll_throttle_ms,omitempty"`
-	PointerMoveThrottleMs     int            `json:"pointer_move_throttle_ms,omitempty"`
+	ActualVideoSize           bool              `json:"actual_video_size,omitempty"`
+	CaptureAltTab             bool              `json:"capture_alt_tab"`
+	KeyBindings               []hotkeys.Binding `json:"key_bindings"`
+	Theme                     Theme             `json:"theme"`
+	PinChrome                 bool              `json:"pin_chrome"`
+	HideHeaderBar             bool              `json:"hide_header_bar"`
+	HideStatusBar             bool              `json:"hide_status_bar"`
+	ChromeAnchor              ChromeAnchor      `json:"chrome_anchor"`
+	ChromeLayout              ChromeLayout      `json:"chrome_layout"`
+	HideCursor                bool              `json:"hide_cursor"`
+	InvertScroll              bool              `json:"invert_scroll"`
+	ShowPressedKeys           bool              `json:"show_pressed_keys"`
+	ExperimentalGlobalHotkeys bool              `json:"experimental_global_hotkeys"`
+	AbsoluteSideButtonsViaRel bool              `json:"absolute_side_buttons_via_relative"`
+	ScrollThrottle            ScrollThrottle    `json:"scroll_throttle"`
+	ScrollThrottleMs          int               `json:"scroll_throttle_ms,omitempty"`
+	PointerMoveThrottleMs     int               `json:"pointer_move_throttle_ms,omitempty"`
 }
 
 //go:generate go tool github.com/dmarkham/enumer -type=Theme,ChromeAnchor,ChromeLayout,ScrollThrottle -linecomment -json -text -output prefs_enums.go
@@ -71,6 +76,8 @@ const (
 
 func defaultPreferences() Preferences {
 	return Preferences{
+		CaptureAltTab:             true,
+		KeyBindings:               []hotkeys.Binding{{Trigger: "Ctrl+T", Send: "Ctrl+Alt+Delete"}},
 		Theme:                     themeSystem,
 		PinChrome:                 false,
 		HideHeaderBar:             false,
@@ -102,6 +109,11 @@ func loadPreferences() Preferences {
 		return defaultPreferences()
 	}
 	var prefs Preferences
+	defaults := defaultPreferences()
+	prefs.CaptureAltTab = defaults.CaptureAltTab
+	if _, ok := raw["key_bindings"]; !ok {
+		prefs.KeyBindings = defaults.KeyBindings
+	}
 	if err := json.Unmarshal(data, &prefs); err != nil {
 		return defaultPreferences()
 	}
