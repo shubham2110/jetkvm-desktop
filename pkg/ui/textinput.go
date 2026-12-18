@@ -30,6 +30,7 @@ type TextInputState struct {
 }
 
 type TextInputBinding struct {
+	Multiline    bool
 	ID           string
 	Value        string
 	DisplayValue string
@@ -156,13 +157,23 @@ func (s *TextInputState) HandleInput(binding TextInputBinding) TextInputResult {
 			if err != nil {
 				return TextInputResult{Value: binding.Value}
 			}
-			next := s.replaceSelection(binding.Value, sanitizeSingleLineText(text))
+			if binding.Multiline {
+				text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
+			} else {
+				text = sanitizeSingleLineText(text)
+			}
+			next := s.replaceSelection(binding.Value, text)
 			return TextInputResult{Value: next, Changed: next != binding.Value, Handled: true}
 		}
 	}
 
 	shift := shiftPressed()
 	runes := []rune(binding.Value)
+	if binding.Multiline {
+		if result := s.multilineKey(binding, runes, shift); result.Handled {
+			return result
+		}
+	}
 	switch {
 	case s.repeatingKeyPressed(ebiten.KeyLeft):
 		if s.HasSelection() && !shift {
@@ -238,6 +249,47 @@ func (s *TextInputState) HandleInput(binding TextInputBinding) TextInputResult {
 		inserted = true
 	}
 	return TextInputResult{Value: value, Changed: inserted, Handled: inserted}
+}
+
+func (s *TextInputState) multilineKey(binding TextInputBinding, runes []rune, shift bool) TextInputResult {
+	start, end := s.Caret, s.Caret
+	for start > 0 && runes[start-1] != '\n' {
+		start--
+	}
+	for end < len(runes) && runes[end] != '\n' {
+		end++
+	}
+	col := s.Caret - start
+	switch {
+	case s.repeatingKeyPressed(ebiten.KeyEnter):
+		next := s.replaceSelection(binding.Value, "\n")
+		return TextInputResult{next, true, true}
+	case s.repeatingKeyPressed(ebiten.KeyTab):
+		next := s.replaceSelection(binding.Value, "  ")
+		return TextInputResult{next, true, true}
+	case s.repeatingKeyPressed(ebiten.KeyUp):
+		prev := max(start-1, 0)
+		for prev > 0 && runes[prev-1] != '\n' {
+			prev--
+		}
+		s.Caret = max(0, min(prev+col, start-1))
+	case s.repeatingKeyPressed(ebiten.KeyDown):
+		after := min(len(runes), end+1)
+		for after < len(runes) && runes[after] != '\n' {
+			after++
+		}
+		s.Caret = min(after, end+1+col)
+	case s.repeatingKeyPressed(ebiten.KeyHome):
+		s.Caret = start
+	case s.repeatingKeyPressed(ebiten.KeyEnd):
+		s.Caret = end
+	default:
+		return TextInputResult{Value: binding.Value}
+	}
+	if !shift {
+		s.Anchor = s.Caret
+	}
+	return TextInputResult{Value: binding.Value, Handled: true}
 }
 
 func (s *TextInputState) caretIndexForX(binding TextInputBinding, field Rect, cursorX float64) int {

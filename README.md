@@ -70,6 +70,36 @@ side of Ctrl, Alt, Shift, and Win, and are case-insensitive. The first exact
 match sends one press and release. Release the trigger keys before typing again.
 Set `key_bindings` to `[]` to disable all custom bindings.
 
+### JavaScript automation
+
+Open **Settings → Automation** in a connected session. Choose **New**, **Open**, **Mouse example**, or **Typing example**. Edit the program in the desktop app. **Save as** writes a UTF-8 `.js` file you can open again. **Stop**, **Esc**, or **Ctrl+Shift+F12** in the focused viewer interrupts the program, including a loop or a sleep. A disconnect ends the run.
+
+After saving a script, choose **Pin to Quick Macros** to put it in the toolbar picker, or **Bind shortcut** to assign a viewer key combination. You can use both. **Settings > Macros > Quick Macro scripts** manages pins, and **Keyboard and mouse > Keyboard > Add binding > Choose script** can bind any saved script directly. Pressing the same script shortcut again stops its current run. Each launch reads the saved file from its original path. Unpinning keeps the file and its shortcuts.
+
+The embedded Goja interpreter executes synchronous JavaScript locally. Use variables, functions, arrays, loops, conditionals, and `Math.random()` as usual. Calls go to the same JetKVM session as manual input. Set keyboard focus on the intended target window before starting a typing program.
+
+| Call | Behavior |
+| --- | --- |
+| `screen.width`, `screen.height` | Target video dimensions in pixels when Run was clicked. |
+| `mouse.move(x, y)` | Move to a target pixel. The upper-left corner is (0, 0). Absolute positioning requires an available video frame and the USB absolute mouse. |
+| `mouse.click(x, y, button)` | Click at a pixel. The optional button is `"left"`, `"right"`, or `"middle"`. |
+| `mouse.drag(x, y, endX, endY)` | Press the left button at the start pixel, move to the end pixel, and release. |
+| `mouse.scroll(vertical, horizontal)` | Send signed scroll steps from −127 through 127 per axis. Positive vertical scrolls up. |
+| `keyboard.type(text)` | Type US-layout printable ASCII, tabs, and newlines using HID keystrokes. An unsupported character raises an error. |
+| `keyboard.press(chord)` | Tap a key or combination, such as `"Enter"` or `"Ctrl+Alt+Delete"`, then release it. |
+| `sleep(ms)` | Wait for a number of milliseconds. Use this between repeated actions or while the target opens a window. |
+| `log(text)` | Display the latest message in the Automation page. |
+
+For a finite example, this types three lines into the focused field:
+
+```javascript
+for (let i = 1; i <= 3; i++) {
+  keyboard.type("hello world " + i);
+  keyboard.press("Enter");
+  sleep(500);
+}
+```
+
 ## JetKVM
 
 This is a separate desktop client for the JetKVM ecosystem. For the upstream JetKVM repositories, see `github.com/jetkvm`.

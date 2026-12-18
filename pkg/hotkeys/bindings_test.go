@@ -7,7 +7,7 @@ import (
 )
 
 func TestRemoteDeleteBinding(t *testing.T) {
-	b, err := (Binding{" Ctrl+t ", "Ctrl+Alt+Delete"}).Compile()
+	b, err := (Binding{Trigger: " Ctrl+t ", Send: "Ctrl+Alt+Delete"}).Compile()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -20,7 +20,7 @@ func TestRemoteDeleteBinding(t *testing.T) {
 }
 
 func TestInvalidBinding(t *testing.T) {
-	for _, b := range []Binding{{"Ctrl+", "A"}, {"Ctrl+Ctrl", "A"}, {"F1", "Unknown"}, {"", "T"}} {
+	for _, b := range []Binding{{Trigger: "Ctrl+", Send: "A"}, {Trigger: "Ctrl+Ctrl", Send: "A"}, {Trigger: "F1", Send: "Unknown"}, {Trigger: "", Send: "T"}} {
 		if _, err := b.Compile(); err == nil {
 			t.Errorf("accepted %+v", b)
 		}

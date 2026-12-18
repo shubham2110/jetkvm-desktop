@@ -1109,3 +1109,39 @@ func waitForAppPhase(t *testing.T, app *App, phase session.Phase, timeout time.D
 	}
 	t.Fatalf("timed out waiting for phase %v, got %+v", phase, app.ctrl.Snapshot())
 }
+
+func TestAutomationRunFromSettingsToEmulator(t *testing.T) {
+	srv, ctx, cancel := startAppEmulator(t)
+	defer cancel()
+	app, err := New(Config{BaseURL: srv.BaseURL(), Password: "secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.Start(ctx)
+	defer app.ctrl.Stop()
+	waitForAppPhase(t, app, session.PhaseConnected, 5*time.Second)
+	app.settingsOpen = true
+	app.settingsSection = sectionAutomation
+	app.scripts.source = `keyboard.type("A"); mouse.scroll(1,0); log("delivered")`
+	app.runAutomation()
+	deadline := time.Now().Add(4 * time.Second)
+	for time.Now().Before(deadline) && app.scripts.cancel != nil {
+		app.scripts.poll()
+		time.Sleep(10 * time.Millisecond)
+	}
+	if app.scripts.status != "Finished" || app.scripts.lastLog != "delivered" {
+		t.Fatalf("status %q, output %q", app.scripts.status, app.scripts.lastLog)
+	}
+	var keys, wheels int
+	for _, evt := range srv.Inputs() {
+		switch evt.Type {
+		case "hidrpc.Keypress":
+			keys++
+		case "rpc.wheelReport":
+			wheels++
+		}
+	}
+	if keys != 4 || wheels != 1 {
+		t.Fatalf("unexpected HID traffic %v", srv.Inputs())
+	}
+}

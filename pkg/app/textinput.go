@@ -263,7 +263,7 @@ func (a *App) markCurrentTextBindingDirty() {
 			a.accessEditor.Success = false
 		case sectionAdvanced:
 			a.advancedSSHDirty = true
-		case sectionHardware:
+		case sectionUSB:
 			a.usbNetworkEditorDirty = true
 		case sectionNetwork:
 			a.networkEditorDirty = true

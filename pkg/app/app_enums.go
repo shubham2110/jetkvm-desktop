@@ -107,11 +107,11 @@ func (i *launcherMode) UnmarshalText(text []byte) error {
 	return err
 }
 
-const _settingsActionGroupName = "keyboard_layoutvideo_qualityvideo_codecvideo_edidatx_poweractive_extensiondc_powerserial_settingsserial_commandtls_modedisplay_rotationbacklightvideo_sleepusb_emulationusb_devicesauto_updateupdate_statusdeveloper_modedev_channelloopback_onlyssh_keynetwork_savemacros_savejigglerlocal_authmqtt_savemqtt_testupdate_installfactory_resetnetwork_refreshnetwork_renew_dhcpusb_network_save"
+const _settingsActionGroupName = "keyboard_layoutvideo_qualityvideo_codecvideo_edidatx_poweractive_extensiondc_powerserial_settingsserial_commandtls_modedisplay_rotationbacklightvideo_sleepusb_emulationusb_devicesauto_updateupdate_statusdeveloper_modedev_channelloopback_onlyssh_keynetwork_savemacros_savejigglerlocal_authmqtt_savemqtt_testupdate_installfactory_resetnetwork_refreshnetwork_renew_dhcpusb_network_saveaudiodevice_options"
 
-var _settingsActionGroupIndex = [...]uint16{0, 15, 28, 39, 49, 58, 74, 82, 97, 111, 119, 135, 144, 155, 168, 179, 190, 203, 217, 228, 241, 248, 260, 271, 278, 288, 297, 306, 320, 333, 348, 366, 382}
+var _settingsActionGroupIndex = [...]uint16{0, 15, 28, 39, 49, 58, 74, 82, 97, 111, 119, 135, 144, 155, 168, 179, 190, 203, 217, 228, 241, 248, 260, 271, 278, 288, 297, 306, 320, 333, 348, 366, 382, 387, 401}
 
-const _settingsActionGroupLowerName = "keyboard_layoutvideo_qualityvideo_codecvideo_edidatx_poweractive_extensiondc_powerserial_settingsserial_commandtls_modedisplay_rotationbacklightvideo_sleepusb_emulationusb_devicesauto_updateupdate_statusdeveloper_modedev_channelloopback_onlyssh_keynetwork_savemacros_savejigglerlocal_authmqtt_savemqtt_testupdate_installfactory_resetnetwork_refreshnetwork_renew_dhcpusb_network_save"
+const _settingsActionGroupLowerName = "keyboard_layoutvideo_qualityvideo_codecvideo_edidatx_poweractive_extensiondc_powerserial_settingsserial_commandtls_modedisplay_rotationbacklightvideo_sleepusb_emulationusb_devicesauto_updateupdate_statusdeveloper_modedev_channelloopback_onlyssh_keynetwork_savemacros_savejigglerlocal_authmqtt_savemqtt_testupdate_installfactory_resetnetwork_refreshnetwork_renew_dhcpusb_network_saveaudiodevice_options"
 
 func (i settingsActionGroup) String() string {
 	if i >= settingsActionGroup(len(_settingsActionGroupIndex)-1) {
@@ -156,9 +156,11 @@ func _settingsActionGroupNoOp() {
 	_ = x[settingsGroupNetworkRefresh-(29)]
 	_ = x[settingsGroupNetworkRenew-(30)]
 	_ = x[settingsGroupUSBNetworkSave-(31)]
+	_ = x[settingsGroupAudio-(32)]
+	_ = x[settingsGroupDeviceOptions-(33)]
 }
 
-var _settingsActionGroupValues = []settingsActionGroup{settingsGroupKeyboardLayout, settingsGroupVideoQuality, settingsGroupVideoCodec, settingsGroupVideoEDID, settingsGroupATXPower, settingsGroupActiveExtension, settingsGroupDCPower, settingsGroupSerialSettings, settingsGroupSerialCommand, settingsGroupTLSMode, settingsGroupDisplayRotate, settingsGroupBacklight, settingsGroupVideoSleep, settingsGroupUSBEmulation, settingsGroupUSBDevices, settingsGroupAutoUpdate, settingsGroupUpdateStatus, settingsGroupDeveloperMode, settingsGroupDevChannel, settingsGroupLoopbackOnly, settingsGroupSSHKey, settingsGroupNetworkSave, settingsGroupMacrosSave, settingsGroupJiggler, settingsGroupLocalAuth, settingsGroupMQTTSave, settingsGroupMQTTTest, settingsGroupUpdateInstall, settingsGroupFactoryReset, settingsGroupNetworkRefresh, settingsGroupNetworkRenew, settingsGroupUSBNetworkSave}
+var _settingsActionGroupValues = []settingsActionGroup{settingsGroupKeyboardLayout, settingsGroupVideoQuality, settingsGroupVideoCodec, settingsGroupVideoEDID, settingsGroupATXPower, settingsGroupActiveExtension, settingsGroupDCPower, settingsGroupSerialSettings, settingsGroupSerialCommand, settingsGroupTLSMode, settingsGroupDisplayRotate, settingsGroupBacklight, settingsGroupVideoSleep, settingsGroupUSBEmulation, settingsGroupUSBDevices, settingsGroupAutoUpdate, settingsGroupUpdateStatus, settingsGroupDeveloperMode, settingsGroupDevChannel, settingsGroupLoopbackOnly, settingsGroupSSHKey, settingsGroupNetworkSave, settingsGroupMacrosSave, settingsGroupJiggler, settingsGroupLocalAuth, settingsGroupMQTTSave, settingsGroupMQTTTest, settingsGroupUpdateInstall, settingsGroupFactoryReset, settingsGroupNetworkRefresh, settingsGroupNetworkRenew, settingsGroupUSBNetworkSave, settingsGroupAudio, settingsGroupDeviceOptions}
 
 var _settingsActionGroupNameToValueMap = map[string]settingsActionGroup{
 	_settingsActionGroupName[0:15]:         settingsGroupKeyboardLayout,
@@ -225,6 +227,10 @@ var _settingsActionGroupNameToValueMap = map[string]settingsActionGroup{
 	_settingsActionGroupLowerName[348:366]: settingsGroupNetworkRenew,
 	_settingsActionGroupName[366:382]:      settingsGroupUSBNetworkSave,
 	_settingsActionGroupLowerName[366:382]: settingsGroupUSBNetworkSave,
+	_settingsActionGroupName[382:387]:      settingsGroupAudio,
+	_settingsActionGroupLowerName[382:387]: settingsGroupAudio,
+	_settingsActionGroupName[387:401]:      settingsGroupDeviceOptions,
+	_settingsActionGroupLowerName[387:401]: settingsGroupDeviceOptions,
 }
 
 var _settingsActionGroupNames = []string{
@@ -260,6 +266,8 @@ var _settingsActionGroupNames = []string{
 	_settingsActionGroupName[333:348],
 	_settingsActionGroupName[348:366],
 	_settingsActionGroupName[366:382],
+	_settingsActionGroupName[382:387],
+	_settingsActionGroupName[387:401],
 }
 
 // settingsActionGroupString retrieves an enum value from the enum constants string name.

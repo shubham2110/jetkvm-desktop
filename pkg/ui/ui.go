@@ -372,14 +372,14 @@ func clamp(value, low, high float64) float64 {
 	return value
 }
 
-func max(a, b float64) float64 {
+func max[T int | float64](a, b T) T {
 	if a > b {
 		return a
 	}
 	return b
 }
 
-func min(a, b float64) float64 {
+func min[T int | float64](a, b T) T {
 	if a < b {
 		return a
 	}

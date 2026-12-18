@@ -2,6 +2,8 @@ package app
 
 import (
 	"fmt"
+	"github.com/sqweek/dialog"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -39,7 +41,7 @@ func (a *App) applyBindingEdit(remove bool) error {
 	if remove {
 		next = slices.Delete(next, e.index, e.index+1)
 	} else {
-		draft := hotkeys.Binding{Trigger: strings.TrimSpace(e.draft.Trigger), Send: strings.TrimSpace(e.draft.Send)}
+		draft := hotkeys.Binding{Trigger: strings.TrimSpace(e.draft.Trigger), Send: strings.TrimSpace(e.draft.Send), Script: e.draft.Script}
 		if e.index < 0 {
 			next = append(next, draft)
 		} else {
@@ -77,8 +79,12 @@ func (a *App) keyBindingControls() []ui.Child {
 	active := settingsActionVisual{Enabled: true}
 	children := []ui.Child{ui.Fixed(settingsSectionLabelElement("Key bindings"))}
 	for i, b := range a.prefs.KeyBindings {
+		label := b.Send
+		if b.Script != "" {
+			label = "Script: " + filepath.Base(b.Script)
+		}
 		children = append(children, ui.Fixed(ui.Row{Spacing: 8, Children: []ui.Child{
-			ui.Flex(ui.Label{Text: b.Trigger + "  →  " + b.Send, Size: 13, Color: a.currentTheme().Body}, 1),
+			ui.Flex(ui.Label{Text: b.Trigger + "  →  " + label, Size: 13, Color: a.currentTheme().Body}, 1),
 			ui.Fixed(settingsActionButton("Edit", active, 60, func() { a.editBinding(i) })),
 		}}))
 	}
@@ -89,9 +95,29 @@ func (a *App) keyBindingControls() []ui.Child {
 	children = append(children,
 		ui.Fixed(settingsSectionLabelElement("Local shortcut")),
 		ui.Fixed(a.decorateTextField(ui.TextField{ID: "binding_trigger", Value: e.draft.Trigger, Placeholder: "Ctrl+T", Focused: a.settingsInputFocus == settingsInputBindingTrigger, Enabled: true})),
-		ui.Fixed(settingsSectionLabelElement("Send to remote PC")),
-		ui.Fixed(a.decorateTextField(ui.TextField{ID: "binding_send", Value: e.draft.Send, Placeholder: "Ctrl+Alt+Delete", Focused: a.settingsInputFocus == settingsInputBindingSend, Enabled: true})),
+		ui.Fixed(ui.Wrap{Spacing: 6, Children: []ui.Element{
+			settingsActionButton("Send keys", settingsActionVisual{Enabled: true, Active: e.draft.Script == ""}, 90, func() { e.draft.Script = ""; a.settingsInputFocus = settingsInputBindingSend }),
+			settingsActionButton("Choose script", settingsActionVisual{Enabled: true, Active: e.draft.Script != ""}, 112, func() {
+				path, err := pickScript()
+				if err == dialog.ErrCancelled {
+					return
+				}
+				if err != nil {
+					e.message = err.Error()
+					return
+				}
+				e.draft.Script = path
+				e.draft.Send = ""
+				e.message = ""
+				a.settingsInputFocus = settingsInputBindingTrigger
+			}),
+		}}),
 	)
+	if e.draft.Script == "" {
+		children = append(children, ui.Fixed(a.decorateTextField(ui.TextField{ID: "binding_send", Value: e.draft.Send, Placeholder: "Ctrl+Alt+Delete", Focused: a.settingsInputFocus == settingsInputBindingSend, Enabled: true})))
+	} else {
+		children = append(children, ui.Fixed(ui.Paragraph{Text: e.draft.Script, Size: 12, Color: a.currentTheme().Body}))
+	}
 	apply := func(remove bool) {
 		if err := a.applyBindingEdit(remove); err != nil {
 			a.bindingEditor.message = err.Error()
@@ -106,4 +132,11 @@ func (a *App) keyBindingControls() []ui.Child {
 		children = append(children, ui.Fixed(settingsStatusElement(e.message, a.currentTheme().Error)))
 	}
 	return append(children, ui.Fixed(ui.Spacer{H: 18}))
+}
+
+func (a *App) executeBinding(binding hotkeys.CompiledBinding) error {
+	if binding.Script != "" {
+		return a.runSavedScript(binding.Script)
+	}
+	return a.ctrl.ExecuteShortcut(binding.Steps)
 }

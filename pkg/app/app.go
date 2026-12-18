@@ -37,9 +37,10 @@ type Config struct {
 }
 
 type App struct {
-	cfg  Config
-	ctrl *session.Controller
-	ctx  context.Context
+	scripts scriptWorkspace
+	cfg     Config
+	ctrl    *session.Controller
+	ctx     context.Context
 
 	mu                     sync.RWMutex
 	lastImg                *ebiten.Image
@@ -107,6 +108,9 @@ type App struct {
 	lastStatsPoll          time.Time
 	launcherOpen           bool
 	launcherMode           launcherMode
+	rememberPassword       bool
+	saveLoginAfterConnect  bool
+	credentialNotice       string
 	launcherInput          string
 	launcherPassword       string
 	launcherError          string
@@ -240,6 +244,8 @@ const (
 	settingsGroupNetworkRefresh  settingsActionGroup = iota // network_refresh
 	settingsGroupNetworkRenew    settingsActionGroup = iota // network_renew_dhcp
 	settingsGroupUSBNetworkSave  settingsActionGroup = iota // usb_network_save
+	settingsGroupAudio           settingsActionGroup = iota // audio
+	settingsGroupDeviceOptions   settingsActionGroup = iota // device_options
 )
 
 type settingsActionState struct {
@@ -472,7 +478,7 @@ func (a *App) shouldRunDiscovery() bool {
 }
 
 func (a *App) syncAltTabCapture() {
-	enabled := a.prefs.CaptureAltTab && !a.launcherOpen && a.ctrl != nil &&
+	enabled := a.scripts.cancel == nil && a.prefs.CaptureAltTab && !a.launcherOpen && a.ctrl != nil &&
 		a.focused && a.quick.kind == 0 && !a.settingsOpen && !a.pasteOpen && !a.mediaOpen && !a.serialConsoleOpen &&
 		a.ctrl.Snapshot().Phase == session.PhaseConnected
 	a.capture.setEnabled(enabled)
@@ -482,6 +488,12 @@ func (a *App) StopKeyboardCapture() { a.capture.setEnabled(false) }
 
 func (a *App) Update() error {
 	defer a.syncAltTabCapture()
+	a.scripts.poll()
+	if a.scripts.cancel != nil && ebiten.IsFocused() && a.scriptStopPressed() {
+		a.scripts.cancel()
+		a.suppressKeysUntilClear = true
+		return nil
+	}
 	a.syncDiscoveryLifecycle()
 	if ebiten.IsFocused() && inpututil.IsKeyJustPressed(ebiten.KeyEnter) &&
 		ebiten.IsKeyPressed(ebiten.KeyControl) && ebiten.IsKeyPressed(ebiten.KeyAlt) &&
@@ -555,8 +567,10 @@ func (a *App) Update() error {
 	a.syncMediaInput()
 	a.syncSerialConsoleInput()
 	a.syncVideoFrame()
-	a.syncKeyboard()
-	a.syncMouse()
+	if a.scripts.cancel == nil {
+		a.syncKeyboard()
+		a.syncMouse()
+	}
 	return nil
 }
 
@@ -784,9 +798,17 @@ func (a *App) syncKeyboard() {
 		if binding.Matches(keys) {
 			a.releaseAllKeys(true)
 			a.suppressKeysUntilClear = true
-			if err := a.ctrl.ExecuteShortcut(binding.Steps); err != nil {
-				log := logging.Subsystem("app")
-				log.Error().Err(err).Msg("send keyboard shortcut")
+			if err := a.executeBinding(binding); err != nil {
+				if binding.Script != "" {
+					a.settingsOpen = true
+					a.releasePointerState()
+					a.applyCursorMode()
+					a.settingsSection = sectionAutomation
+					a.scripts.status = err.Error()
+				} else {
+					log := logging.Subsystem("app")
+					log.Error().Err(err).Msg("send keyboard shortcut")
+				}
 			}
 			return
 		}
@@ -2174,6 +2196,10 @@ func (a *App) syncSettingsInput() {
 	if !a.settingsOpen {
 		return
 	}
+	if a.settingsSection == sectionAutomation {
+		a.scripts.edit()
+		return
+	}
 	if a.syncTextInputBinding() == nil {
 		return
 	}
@@ -2181,6 +2207,10 @@ func (a *App) syncSettingsInput() {
 	if inpututil.IsKeyJustPressed(ebiten.KeyTab) {
 		switch a.settingsSection {
 		case sectionKeyboard:
+			if a.bindingEditor.draft.Script != "" {
+				a.settingsInputFocus = settingsInputBindingTrigger
+				return
+			}
 			if a.settingsInputFocus == settingsInputBindingTrigger {
 				a.settingsInputFocus = settingsInputBindingSend
 			} else {
@@ -2232,7 +2262,7 @@ func (a *App) syncSettingsInput() {
 			}
 		case sectionAdvanced:
 			a.settingsInputFocus = settingsInputAdvancedSSH
-		case sectionHardware:
+		case sectionUSB:
 			if a.settingsInputFocus == settingsInputUSBNetworkUplinkInterface {
 				a.settingsInputFocus = settingsInputUSBNetworkSubnetCIDR
 			} else {
@@ -2734,6 +2764,10 @@ func (a *App) invokeAction(id string) {
 		a.toggleUSBDevice("mass_storage")
 	case "usb_toggle_serial_console":
 		a.toggleUSBDevice("serial_console")
+	case "usb_toggle_audio":
+		a.toggleUSBDevice("audio")
+	case "usb_toggle_microphone":
+		a.toggleUSBDevice("microphone")
 	case "usb_toggle_network":
 		a.toggleUSBDevice("network")
 	case "mqtt_focus_broker":
@@ -2922,7 +2956,7 @@ func (a *App) invokeAction(id string) {
 			if section != sectionAdvanced && a.settingsInputFocus == settingsInputAdvancedSSH {
 				a.settingsInputFocus = settingsInputNone
 			}
-			if section != sectionHardware {
+			if section != sectionUSB && section != sectionHardware {
 				switch a.settingsInputFocus {
 				case settingsInputUSBNetworkUplinkInterface, settingsInputUSBNetworkSubnetCIDR:
 					a.settingsInputFocus = settingsInputNone
@@ -3580,6 +3614,10 @@ func (a *App) toggleUSBDevice(kind string) {
 	switch kind {
 	case "keyboard":
 		devices.Keyboard = !devices.Keyboard
+	case "audio":
+		devices.Audio = !devices.Audio
+	case "microphone":
+		devices.Microphone = !devices.Microphone
 	case "absolute_mouse":
 		devices.AbsoluteMouse = !devices.AbsoluteMouse
 	case "relative_mouse":
@@ -3740,6 +3778,7 @@ func (a *App) syncSessionState() {
 		return
 	}
 	if a.lastPhase == session.PhaseConnected && phase != session.PhaseConnected {
+		a.scripts.stop()
 		if a.quick.kind != 0 {
 			a.closeQuickInput()
 		}
@@ -3767,6 +3806,7 @@ func (a *App) syncSessionState() {
 		a.launcherOpen = false
 		a.launcherMode = launcherModeBrowse
 		a.launcherError = ""
+		a.rememberConnection()
 		a.launcherPassword = ""
 		a.lastX, a.lastY = ebiten.CursorPosition()
 		a.lastButtons = 0
@@ -4116,8 +4156,11 @@ func normalizeBaseURL(raw string) (string, error) {
 		return "", errors.New("host or URL is required")
 	}
 	if !strings.Contains(raw, "://") {
-		if !isValidConnectHost(raw) {
+		if strings.ContainsAny(raw, "/?#@") {
 			return "", errors.New("enter a valid hostname or IP address")
+		}
+		if strings.Contains(raw, ":") && net.ParseIP(raw) != nil {
+			raw = "[" + raw + "]"
 		}
 		raw = "http://" + raw
 	}
@@ -4125,13 +4168,24 @@ func normalizeBaseURL(raw string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if parsed.Scheme == "" || parsed.Host == "" {
+	if (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.User != nil || parsed.Host == "" {
 		return "", errors.New("invalid target")
 	}
 	host := parsed.Hostname()
 	if host == "" || !isValidConnectHost(host) {
 		return "", errors.New("enter a valid hostname or IP address")
 	}
+	host = strings.ToLower(host)
+	port := parsed.Port()
+	if port == "" || (port == "80" && parsed.Scheme == "http") || (port == "443" && parsed.Scheme == "https") {
+		parsed.Host = host
+		if strings.Contains(host, ":") {
+			parsed.Host = "[" + host + "]"
+		}
+	} else {
+		parsed.Host = net.JoinHostPort(host, port)
+	}
+	parsed.ForceQuery = false
 	parsed.Path = ""
 	parsed.RawQuery = ""
 	parsed.Fragment = ""
@@ -4188,6 +4242,7 @@ func (a *App) connectFromLauncher(target string) {
 	a.launcherError = ""
 	a.pendingTarget = baseURL
 	a.launcherInput = baseURL
+	a.saveLoginAfterConnect = a.launcherMode == launcherModePassword && a.rememberPassword && a.launcherPassword != ""
 	a.launcherOpen = false
 	a.connectTo(baseURL)
 }
@@ -4207,14 +4262,8 @@ func authPromptError(lastError string) string {
 	return lastError
 }
 
-func (a *App) effectivePassword() string {
-	if a.launcherPassword != "" {
-		return a.launcherPassword
-	}
-	return a.cfg.Password
-}
-
 func (a *App) connectTo(target string) {
+	a.scripts.stop()
 	baseURL, err := normalizeBaseURL(target)
 	if err != nil {
 		a.launcherError = err.Error()
@@ -4225,7 +4274,18 @@ func (a *App) connectTo(target string) {
 	if a.ctrl != nil {
 		a.ctrl.Stop()
 	}
-	password := a.effectivePassword()
+	password := ""
+	a.credentialNotice = ""
+	previous, _ := normalizeBaseURL(a.cfg.BaseURL)
+	if previous == baseURL || a.cfg.BaseURL == "" {
+		password = a.cfg.Password
+	}
+	if a.launcherMode == launcherModePassword && a.launcherPassword != "" && a.pendingTarget == baseURL {
+		password = a.launcherPassword
+	}
+	if password == "" {
+		password, _ = savedPassword(baseURL)
+	}
 	a.cfg.BaseURL = baseURL
 	a.cfg.Password = password
 	a.mu.Lock()

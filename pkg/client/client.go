@@ -71,6 +71,7 @@ type StatsSnapshot struct {
 
 type Client struct {
 	cfg        Config
+	audio      sessionAudio
 	authClient *auth.Client
 	pc         *webrtc.PeerConnection
 
@@ -203,6 +204,10 @@ func (c *Client) Connect(ctx context.Context) error {
 	}
 
 	pc.OnTrack(func(track *webrtc.TrackRemote, receiver *webrtc.RTPReceiver) {
+		if track.Kind() == webrtc.RTPCodecTypeAudio {
+			c.audio.receive(track)
+			return
+		}
 		stream, err := video.AttachRemoteTrack(ctx, track)
 		if err != nil {
 			c.emitLifecycle(LifecycleEvent{Type: "video_error", Err: err.Error()})
@@ -223,6 +228,9 @@ func (c *Client) Connect(ctx context.Context) error {
 		return err
 	}
 
+	if err := c.audio.negotiate(pc); err != nil {
+		return err
+	}
 	if err := c.openDataChannels(); err != nil {
 		return err
 	}
@@ -339,6 +347,7 @@ func (c *Client) Close() error {
 	default:
 		close(c.closeCh)
 	}
+	c.audio.close()
 	c.noteTransportDebug("client_close")
 	c.videoMu.Lock()
 	if c.videoStream != nil {
@@ -376,6 +385,9 @@ func (c *Client) Call(ctx context.Context, method string, params any, out any) e
 		defer cancel()
 	}
 
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("%s: %w", method, err)
+	}
 	id := fmt.Sprintf("rpc-%d", c.requestCounter.Add(1))
 	req := jsonrpc.NewRequest(method, params, id)
 	data, err := jsonrpc.Marshal(req)
@@ -393,7 +405,9 @@ func (c *Client) Call(ctx context.Context, method string, params any, out any) e
 
 	select {
 	case <-ctx.Done():
-		return ctx.Err()
+		return fmt.Errorf("%s: %w", method, ctx.Err())
+	case <-c.closeCh:
+		return fmt.Errorf("%s: session closed", method)
 	case resp := <-respCh:
 		if resp.Error != nil {
 			return fmt.Errorf("%s: %s", method, resp.Error.Message)
@@ -426,6 +440,21 @@ func (c *Client) SendKeypressKeepAlive() error {
 		return fmt.Errorf("hid channel not ready")
 	}
 	msg := hidrpc.KeypressKeepAlive{}
+	data, err := msg.MarshalBinary()
+	if err != nil {
+		return err
+	}
+	return c.hidDC.Send(data)
+}
+
+func (c *Client) Done() <-chan struct{} { return c.closeCh }
+
+// Scripted clicks require ordered delivery of both press and release.
+func (c *Client) SendScriptPointer(x, y int32, buttons byte) error {
+	if c.hidDC == nil {
+		return fmt.Errorf("HID channel unavailable")
+	}
+	msg := hidrpc.Pointer{X: x, Y: y, Buttons: buttons}
 	data, err := msg.MarshalBinary()
 	if err != nil {
 		return err
@@ -477,6 +506,10 @@ func (c *Client) SendRelMouse(dx, dy int8, buttons byte) error {
 		return err
 	}
 	return nil
+}
+
+func (c *Client) SendScriptWheel(ctx context.Context, y, x int8) error {
+	return c.sendWheelReport(ctx, y, x)
 }
 
 func (c *Client) SendWheel(wheelY, wheelX int8) error {

@@ -55,6 +55,9 @@ type USBConfig struct {
 }
 
 type USBDevices struct {
+	Audio         bool
+	Microphone    bool
+	Camera        bool
 	AbsoluteMouse bool
 	RelativeMouse bool
 	Keyboard      bool

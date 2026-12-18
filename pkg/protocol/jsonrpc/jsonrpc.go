@@ -91,7 +91,11 @@ func DecodeMessage(data []byte) (any, error) {
 		return evt, nil
 	}
 
-	if _, ok := probe["result"]; ok || probe["error"] != nil {
+	// JetKVM omits both result and error when a setter succeeds without a value.
+	version := string(probe["jsonrpc"])
+	id := probe["id"]
+	voidAck := version == `"2.0"` && len(id) != 0 && string(id) != "null"
+	if _, ok := probe["result"]; ok || probe["error"] != nil || voidAck {
 		var resp Response
 		if err := json.Unmarshal(data, &resp); err != nil {
 			return nil, err

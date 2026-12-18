@@ -179,6 +179,9 @@ type USBConfig struct {
 }
 
 type USBDevices struct {
+	Audio         bool `json:"audio"`
+	Microphone    bool `json:"microphone"`
+	Camera        bool `json:"camera"`
 	AbsoluteMouse bool `json:"absolute_mouse"`
 	RelativeMouse bool `json:"relative_mouse"`
 	Keyboard      bool `json:"keyboard"`

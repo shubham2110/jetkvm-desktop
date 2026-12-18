@@ -155,11 +155,11 @@ func (i *iconKind) UnmarshalText(text []byte) error {
 	return err
 }
 
-const _settingsSectionName = "generalmousekeyboardvideohardwareatxaccessappearancemacrosnetworkmqttadvanced"
+const _settingsSectionName = "generalmousekeyboardvideohardwareatxaccessappearancemacrosnetworkmqttadvancedusbos_servicesremote_accessagentsdesktopautomation"
 
-var _settingsSectionIndex = [...]uint8{0, 7, 12, 20, 25, 33, 36, 42, 52, 58, 65, 69, 77}
+var _settingsSectionIndex = [...]uint8{0, 7, 12, 20, 25, 33, 36, 42, 52, 58, 65, 69, 77, 80, 91, 104, 110, 117, 127}
 
-const _settingsSectionLowerName = "generalmousekeyboardvideohardwareatxaccessappearancemacrosnetworkmqttadvanced"
+const _settingsSectionLowerName = "generalmousekeyboardvideohardwareatxaccessappearancemacrosnetworkmqttadvancedusbos_servicesremote_accessagentsdesktopautomation"
 
 func (i settingsSection) String() string {
 	if i >= settingsSection(len(_settingsSectionIndex)-1) {
@@ -184,35 +184,53 @@ func _settingsSectionNoOp() {
 	_ = x[sectionNetwork-(9)]
 	_ = x[sectionMQTT-(10)]
 	_ = x[sectionAdvanced-(11)]
+	_ = x[sectionUSB-(12)]
+	_ = x[sectionOSServices-(13)]
+	_ = x[sectionRemoteAccess-(14)]
+	_ = x[sectionAgents-(15)]
+	_ = x[sectionDesktop-(16)]
+	_ = x[sectionAutomation-(17)]
 }
 
-var _settingsSectionValues = []settingsSection{sectionGeneral, sectionMouse, sectionKeyboard, sectionVideo, sectionHardware, sectionATX, sectionAccess, sectionAppearance, sectionMacros, sectionNetwork, sectionMQTT, sectionAdvanced}
+var _settingsSectionValues = []settingsSection{sectionGeneral, sectionMouse, sectionKeyboard, sectionVideo, sectionHardware, sectionATX, sectionAccess, sectionAppearance, sectionMacros, sectionNetwork, sectionMQTT, sectionAdvanced, sectionUSB, sectionOSServices, sectionRemoteAccess, sectionAgents, sectionDesktop, sectionAutomation}
 
 var _settingsSectionNameToValueMap = map[string]settingsSection{
-	_settingsSectionName[0:7]:        sectionGeneral,
-	_settingsSectionLowerName[0:7]:   sectionGeneral,
-	_settingsSectionName[7:12]:       sectionMouse,
-	_settingsSectionLowerName[7:12]:  sectionMouse,
-	_settingsSectionName[12:20]:      sectionKeyboard,
-	_settingsSectionLowerName[12:20]: sectionKeyboard,
-	_settingsSectionName[20:25]:      sectionVideo,
-	_settingsSectionLowerName[20:25]: sectionVideo,
-	_settingsSectionName[25:33]:      sectionHardware,
-	_settingsSectionLowerName[25:33]: sectionHardware,
-	_settingsSectionName[33:36]:      sectionATX,
-	_settingsSectionLowerName[33:36]: sectionATX,
-	_settingsSectionName[36:42]:      sectionAccess,
-	_settingsSectionLowerName[36:42]: sectionAccess,
-	_settingsSectionName[42:52]:      sectionAppearance,
-	_settingsSectionLowerName[42:52]: sectionAppearance,
-	_settingsSectionName[52:58]:      sectionMacros,
-	_settingsSectionLowerName[52:58]: sectionMacros,
-	_settingsSectionName[58:65]:      sectionNetwork,
-	_settingsSectionLowerName[58:65]: sectionNetwork,
-	_settingsSectionName[65:69]:      sectionMQTT,
-	_settingsSectionLowerName[65:69]: sectionMQTT,
-	_settingsSectionName[69:77]:      sectionAdvanced,
-	_settingsSectionLowerName[69:77]: sectionAdvanced,
+	_settingsSectionName[0:7]:          sectionGeneral,
+	_settingsSectionLowerName[0:7]:     sectionGeneral,
+	_settingsSectionName[7:12]:         sectionMouse,
+	_settingsSectionLowerName[7:12]:    sectionMouse,
+	_settingsSectionName[12:20]:        sectionKeyboard,
+	_settingsSectionLowerName[12:20]:   sectionKeyboard,
+	_settingsSectionName[20:25]:        sectionVideo,
+	_settingsSectionLowerName[20:25]:   sectionVideo,
+	_settingsSectionName[25:33]:        sectionHardware,
+	_settingsSectionLowerName[25:33]:   sectionHardware,
+	_settingsSectionName[33:36]:        sectionATX,
+	_settingsSectionLowerName[33:36]:   sectionATX,
+	_settingsSectionName[36:42]:        sectionAccess,
+	_settingsSectionLowerName[36:42]:   sectionAccess,
+	_settingsSectionName[42:52]:        sectionAppearance,
+	_settingsSectionLowerName[42:52]:   sectionAppearance,
+	_settingsSectionName[52:58]:        sectionMacros,
+	_settingsSectionLowerName[52:58]:   sectionMacros,
+	_settingsSectionName[58:65]:        sectionNetwork,
+	_settingsSectionLowerName[58:65]:   sectionNetwork,
+	_settingsSectionName[65:69]:        sectionMQTT,
+	_settingsSectionLowerName[65:69]:   sectionMQTT,
+	_settingsSectionName[69:77]:        sectionAdvanced,
+	_settingsSectionLowerName[69:77]:   sectionAdvanced,
+	_settingsSectionName[77:80]:        sectionUSB,
+	_settingsSectionLowerName[77:80]:   sectionUSB,
+	_settingsSectionName[80:91]:        sectionOSServices,
+	_settingsSectionLowerName[80:91]:   sectionOSServices,
+	_settingsSectionName[91:104]:       sectionRemoteAccess,
+	_settingsSectionLowerName[91:104]:  sectionRemoteAccess,
+	_settingsSectionName[104:110]:      sectionAgents,
+	_settingsSectionLowerName[104:110]: sectionAgents,
+	_settingsSectionName[110:117]:      sectionDesktop,
+	_settingsSectionLowerName[110:117]: sectionDesktop,
+	_settingsSectionName[117:127]:      sectionAutomation,
+	_settingsSectionLowerName[117:127]: sectionAutomation,
 }
 
 var _settingsSectionNames = []string{
@@ -228,6 +246,12 @@ var _settingsSectionNames = []string{
 	_settingsSectionName[58:65],
 	_settingsSectionName[65:69],
 	_settingsSectionName[69:77],
+	_settingsSectionName[77:80],
+	_settingsSectionName[80:91],
+	_settingsSectionName[91:104],
+	_settingsSectionName[104:110],
+	_settingsSectionName[110:117],
+	_settingsSectionName[117:127],
 }
 
 // settingsSectionString retrieves an enum value from the enum constants string name.

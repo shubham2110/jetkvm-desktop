@@ -69,6 +69,11 @@ func (a *App) syncLauncherInput() {
 		}
 	}
 	a.syncFocusedTextInput()
+	if a.launcherMode == launcherModeBrowse && inpututil.IsKeyJustPressed(ebiten.KeyTab) {
+		if matches := a.recentMatches(); len(matches) > 0 {
+			a.launcherInput = matches[0]
+		}
+	}
 	if inpututil.IsKeyJustPressed(ebiten.KeyEnter) {
 		if a.launcherMode == launcherModePassword {
 			a.connectFromLauncher(a.pendingTarget)
@@ -103,7 +108,8 @@ func (launcherScreenElement) Measure(_ *ui.Context, constraints ui.Constraints) 
 }
 
 func (e launcherScreenElement) Draw(ctx *ui.Context, bounds ui.Rect) {
-	validInput := strings.TrimSpace(e.app.launcherInput) != "" && isValidConnectHost(strings.TrimSpace(e.app.launcherInput))
+	_, parseErr := normalizeBaseURL(e.app.launcherInput)
+	validInput := parseErr == nil
 	children := []ui.Child{
 		ui.Fixed(ui.Label{Text: "JetKVM", Size: 30, Color: ctx.Theme.Title}),
 		ui.Fixed(ui.Spacer{H: 12}),
@@ -135,6 +141,12 @@ func (e launcherScreenElement) Draw(ctx *ui.Context, bounds ui.Rect) {
 				}),
 			},
 		}),
+	}
+	for _, address := range e.app.recentMatches() {
+		children = append(children, ui.Fixed(ui.Row{Spacing: 10, Children: []ui.Child{
+			ui.Flex(ui.Button{Label: address, Enabled: true, OnClick: func() { e.app.launcherInput = address; e.app.connectFromLauncher(address) }}, 1),
+			ui.Fixed(ui.Button{Label: "Forget", Enabled: true, OnClick: func() { e.app.forgetConnection(address) }}),
+		}}))
 	}
 	if e.app.launcherError != "" {
 		children = append(children,
@@ -362,6 +374,7 @@ func (e launcherPasswordElement) children() []ui.Child {
 		ui.Fixed(ui.Paragraph{Text: e.targetLabel, Size: 14, Color: e.app.currentTheme().Muted}),
 		ui.Fixed(ui.Spacer{H: 22}),
 		ui.Fixed(launcherPasswordFieldElement{app: e.app, passDisplay: passDisplay}),
+		ui.Fixed(settingsToggleRowControl("Remember password on this computer", settingsActionVisual{Enabled: true, Active: e.app.rememberPassword}, func() { e.app.rememberPassword = !e.app.rememberPassword })),
 		ui.Fixed(ui.Spacer{H: 18}),
 	}
 	if e.app.launcherError != "" {
@@ -375,6 +388,8 @@ func (e launcherPasswordElement) children() []ui.Child {
 			ui.Fixed(ui.Button{Label: "Back", Enabled: true, OnClick: func() {
 				e.app.launcherMode = launcherModeBrowse
 				e.app.launcherPassword = ""
+				e.app.rememberPassword = false
+				e.app.cfg.Password = ""
 				e.app.launcherError = ""
 				if e.app.cfg.BaseURL != "" && e.app.ctrl != nil {
 					e.app.ctrl.Stop()

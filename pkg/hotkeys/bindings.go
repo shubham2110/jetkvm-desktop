@@ -11,12 +11,14 @@ import (
 // Binding specifies a local chord and the chord to tap on the remote PC.
 type Binding struct {
 	Trigger string `json:"trigger"`
-	Send    string `json:"send"`
+	Send    string `json:"send,omitempty"`
+	Script  string `json:"script,omitempty"`
 }
 
 type CompiledBinding struct {
 	trigger []input.Key
 	Steps   []hidrpc.KeyboardMacroStep
+	Script  string
 }
 
 func (b Binding) Compile() (CompiledBinding, error) {
@@ -24,15 +26,25 @@ func (b Binding) Compile() (CompiledBinding, error) {
 	if err != nil {
 		return CompiledBinding{}, err
 	}
-	target, err := parseChord(b.Send)
+	if b.Script != "" {
+		if b.Send != "" {
+			return CompiledBinding{}, fmt.Errorf("choose one binding action")
+		}
+		return CompiledBinding{trigger: trigger, Script: b.Script}, nil
+	}
+	step, err := ChordStep(b.Send)
 	if err != nil {
 		return CompiledBinding{}, err
 	}
-	step, err := macroStep(target, 30)
+	return CompiledBinding{trigger: trigger, Steps: []hidrpc.KeyboardMacroStep{step, {}}}, nil
+}
+
+func ChordStep(chord string) (hidrpc.KeyboardMacroStep, error) {
+	target, err := parseChord(chord)
 	if err != nil {
-		return CompiledBinding{}, err
+		return hidrpc.KeyboardMacroStep{}, err
 	}
-	return CompiledBinding{trigger, []hidrpc.KeyboardMacroStep{step, {}}}, nil
+	return macroStep(target, 30)
 }
 
 // SameTrigger compares chords independently of spelling and modifier order.

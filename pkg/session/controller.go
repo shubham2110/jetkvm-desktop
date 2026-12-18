@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -50,6 +51,7 @@ type Config struct {
 }
 
 type Snapshot struct {
+	OSServices             bool
 	Phase                  Phase
 	Status                 string
 	BaseURL                string
@@ -551,6 +553,26 @@ func (c *Controller) SendSerialTerminator() error {
 	return c.SendSerialRaw(terminator)
 }
 
+func (c *Controller) DeviceSetting(ctx context.Context, method string, params, out any) error {
+	current := c.clientIfConnected()
+	if current == nil {
+		return errors.New("client not connected")
+	}
+	return current.Call(ctx, method, params, out)
+}
+
+func (c *Controller) AudioActive(mic bool) bool {
+	cl := c.clientIfConnected()
+	return cl != nil && cl.AudioActive(mic)
+}
+func (c *Controller) SetAudio(mic, on bool) error {
+	cl := c.clientIfConnected()
+	if cl == nil {
+		return errors.New("client not connected")
+	}
+	return cl.SetAudio(context.Background(), mic, on)
+}
+
 func (c *Controller) SetUSBDevices(devices USBDevices) error {
 	return c.mutateAndConfirm(func(ctx context.Context) error {
 		current := c.clientIfConnected()
@@ -558,6 +580,7 @@ func (c *Controller) SetUSBDevices(devices USBDevices) error {
 			return errors.New("client not connected")
 		}
 		return current.SetUSBDevices(ctx, client.USBDevices{
+			Audio: devices.Audio, Camera: devices.Camera, Microphone: devices.Microphone,
 			AbsoluteMouse: devices.AbsoluteMouse,
 			RelativeMouse: devices.RelativeMouse,
 			Keyboard:      devices.Keyboard,
@@ -874,6 +897,7 @@ func (c *Controller) GetUSBDevices(ctx context.Context) (USBDevices, error) {
 	}
 	return USBDevices{
 		AbsoluteMouse: devices.AbsoluteMouse,
+		Audio:         devices.Audio, Camera: devices.Camera, Microphone: devices.Microphone,
 		RelativeMouse: devices.RelativeMouse,
 		Keyboard:      devices.Keyboard,
 		MassStorage:   devices.MassStorage,
@@ -2008,6 +2032,9 @@ func (c *Controller) bootstrap(ctx context.Context, cl *client.Client) error {
 			}
 		}
 	}
+	var capabilities []string
+	_ = cl.Call(ctx, "getDeviceCapabilities", nil, &capabilities)
+	c.setState(func(s *Snapshot) { s.OSServices = slices.Contains(capabilities, "os_services") })
 	if quality, err := cl.GetStreamQualityFactor(ctx); err == nil {
 		c.setState(func(s *Snapshot) { s.Quality = quality })
 	}
@@ -2170,6 +2197,9 @@ func (c *Controller) setClient(cl *client.Client) {
 	}
 	c.current = cl
 }
+
+// AutomationClient pins a program to the transport on which it was started.
+func (c *Controller) AutomationClient() *client.Client { return c.clientIfConnected() }
 
 func (c *Controller) clientIfConnected() *client.Client {
 	c.mu.RLock()

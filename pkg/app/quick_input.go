@@ -3,6 +3,7 @@ package app
 import (
 	"cmp"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -173,32 +174,24 @@ func (a *App) drawMacroList(ctx *ui.Context, body ui.Rect) {
 	a.mu.RLock()
 	state := a.sectionData.Macros
 	a.mu.RUnlock()
-	status := ""
-	switch {
-	case state.Loading:
-		status = "Loading macros…"
-	case state.Error != "":
-		status = state.Error
-	case len(state.Macros) == 0:
-		status = "No saved macros. Add one in Settings → Macros."
-	}
-	if status != "" {
-		ui.Paragraph{Text: status, Size: 13, Color: ctx.Theme.Body}.Draw(ctx, body)
+	actions := a.quickMacroActions(state)
+	if len(actions) == 0 {
+		message := "No quick macros. Add one in Settings > Macros."
+		if state.Loading {
+			message = "Loading macros..."
+		} else if state.Error != "" {
+			message = state.Error
+		}
+		ui.Paragraph{Text: message, Size: 13, Color: ctx.Theme.Body}.Draw(ctx, body)
 		return
 	}
-	macros := slices.Clone(state.Macros)
-	slices.SortStableFunc(macros, func(a, b session.KeyboardMacro) int { return cmp.Compare(a.SortOrder, b.SortOrder) })
 	count := maxInt(1, int((body.H-34)/34))
-	pages := (len(macros) + count - 1) / count
+	pages := (len(actions) + count - 1) / count
 	a.quick.page = clampInt(a.quick.page, 0, pages-1)
 	start := a.quick.page * count
-	for i, macro := range macros[start:clampInt(start+count, start, len(macros))] {
-		ui.Button{Label: macro.Name, Enabled: true, OnClick: func() {
-			steps, err := macro.MacroSteps()
-			if err == nil {
-				err = a.ctrl.ExecuteShortcut(steps)
-			}
-			if err != nil {
+	for i, entry := range actions[start:minInt(start+count, len(actions))] {
+		ui.Button{Label: entry.label, Enabled: a.scripts.cancel == nil, OnClick: func() {
+			if err := entry.run(); err != nil {
 				a.quick.message = err.Error()
 				return
 			}
@@ -211,4 +204,30 @@ func (a *App) drawMacroList(ctx *ui.Context, body ui.Rect) {
 		ui.Label{Text: fmt.Sprintf("%d / %d", a.quick.page+1, pages), Size: 13, Color: ctx.Theme.Body}.Draw(ctx, ui.Rect{X: body.X + 90, Y: y, W: 80, H: 28})
 		ui.Button{Label: "Next", Enabled: a.quick.page+1 < pages, OnClick: func() { a.quick.page++ }}.Draw(ctx, ui.Rect{X: body.X + body.W - 80, Y: y, W: 80, H: 28})
 	}
+}
+
+type quickMacroAction struct {
+	label string
+	run   func() error
+}
+
+func (a *App) quickMacroActions(state macrosState) []quickMacroAction {
+	var actions []quickMacroAction
+	for _, path := range a.prefs.QuickScripts {
+		actions = append(actions, quickMacroAction{"Script: " + filepath.Base(path), func() error { return a.runSavedScript(path) }})
+	}
+	macros := slices.Clone(state.Macros)
+	slices.SortStableFunc(macros, func(a, b session.KeyboardMacro) int { return cmp.Compare(a.SortOrder, b.SortOrder) })
+	if !state.Loading && state.Error == "" {
+		for _, macro := range macros {
+			actions = append(actions, quickMacroAction{macro.Name, func() error {
+				steps, err := macro.MacroSteps()
+				if err != nil {
+					return err
+				}
+				return a.ctrl.ExecuteShortcut(steps)
+			}})
+		}
+	}
+	return actions
 }

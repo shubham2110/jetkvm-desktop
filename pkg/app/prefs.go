@@ -11,6 +11,8 @@ import (
 )
 
 type Preferences struct {
+	QuickScripts              []string          `json:"quick_scripts,omitempty"`
+	RecentAddresses           []string          `json:"recent_addresses,omitempty"`
 	ActualVideoSize           bool              `json:"actual_video_size,omitempty"`
 	CaptureAltTab             bool              `json:"capture_alt_tab"`
 	KeyBindings               []hotkeys.Binding `json:"key_bindings"`
@@ -78,7 +80,7 @@ func defaultPreferences() Preferences {
 	return Preferences{
 		CaptureAltTab:             true,
 		KeyBindings:               []hotkeys.Binding{{Trigger: "Ctrl+T", Send: "Ctrl+Alt+Delete"}},
-		Theme:                     themeSystem,
+		Theme:                     themeLight,
 		PinChrome:                 false,
 		HideHeaderBar:             false,
 		HideStatusBar:             false,
@@ -159,7 +161,7 @@ func preferencesPath() (string, error) {
 
 func (p *Preferences) normalize() {
 	if p.Theme == themeUnknown {
-		p.Theme = themeSystem
+		p.Theme = themeLight
 	}
 	switch p.ScrollThrottle {
 	case scrollThrottleOff, scrollThrottle10ms, scrollThrottle25ms, scrollThrottle50ms, scrollThrottle100ms:
