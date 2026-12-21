@@ -49,6 +49,10 @@ func (a *App) sortDiscovered() {
 }
 
 func (a *App) syncLauncherInput() {
+	if a.proxyForm.open {
+		a.syncProxyInput()
+		return
+	}
 	switch a.launcherMode {
 	case launcherModeBrowse:
 		if a.textInput.FieldID != "launcher_focus_input" {
@@ -86,6 +90,10 @@ func (a *App) syncLauncherInput() {
 
 func (a *App) drawLauncher(screen *ebiten.Image) {
 	screen.Fill(a.currentTheme().Background)
+	if a.proxyForm.open {
+		a.drawUIRoot(screen, &a.launcherRuntime, func(chromeButton) {}, a.proxyControls())
+		return
+	}
 
 	if a.launcherMode == launcherModePassword {
 		a.drawPasswordPrompt(screen)
@@ -133,6 +141,7 @@ func (e launcherScreenElement) Draw(ctx *ui.Context, bounds ui.Rect) {
 				ui.Fixed(ui.Row{
 					Children: []ui.Child{
 						ui.Flex(launcherInputElement(e), 1),
+						ui.Fixed(ui.Button{Label: "Proxy", Enabled: true, OnClick: e.app.openProxy}),
 						ui.Fixed(ui.Button{Label: "Connect", Enabled: validInput, OnClick: func() {
 							e.app.connectFromLauncher(e.app.launcherInput)
 						}}),

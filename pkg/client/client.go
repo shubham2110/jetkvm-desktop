@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/lkarlslund/jetkvm-desktop/pkg/connectproxy"
 	"image"
 	"net/http"
 	"strings"
@@ -23,6 +24,7 @@ import (
 )
 
 type Config struct {
+	Proxy      connectproxy.Profile
 	BaseURL    string
 	Password   string
 	RPCTimeout time.Duration
@@ -135,6 +137,9 @@ func New(cfg Config) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	if cfg.Proxy.Enabled {
+		cfg.Proxy.ConfigureHTTP(authClient.HTTPClient().Transport.(*http.Transport))
+	}
 	if cfg.RPCTimeout == 0 {
 		cfg.RPCTimeout = 5 * time.Second
 	}
@@ -187,7 +192,7 @@ func (c *Client) Connect(ctx context.Context) error {
 		return err
 	}
 
-	pc, err := webrtc.NewPeerConnection(webrtc.Configuration{})
+	pc, err := c.cfg.Proxy.Peer(ctx)
 	if err != nil {
 		return err
 	}
@@ -260,7 +265,11 @@ func (c *Client) Connect(ctx context.Context) error {
 	}
 
 	if useLegacySignaling {
-		<-webrtc.GatheringCompletePromise(pc)
+		select {
+		case <-webrtc.GatheringCompletePromise(pc):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 
 		rawOffer, err := json.Marshal(pc.LocalDescription())
 		if err != nil {
@@ -849,7 +858,7 @@ func (c *Client) runHIDHandshake(dc *webrtc.DataChannel) {
 }
 
 func (c *Client) openSignaling(ctx context.Context, pc *webrtc.PeerConnection, answerCh chan<- webrtc.SessionDescription, wsErrCh chan<- error) (*websocket.Conn, bool, error) {
-	conn, resp, err := signaling.DialWebsocket(ctx, c.authClient.HTTPClient(), c.cfg.BaseURL)
+	conn, resp, err := signaling.DialWebsocket(ctx, c.authClient.HTTPClient(), c.cfg.BaseURL, c.cfg.Proxy)
 	if err != nil {
 		// A rejected handshake means the device wants a password; falling back
 		// to legacy signaling would hide that behind a misleading 404.
@@ -859,6 +868,8 @@ func (c *Client) openSignaling(ctx context.Context, pc *webrtc.PeerConnection, a
 		return nil, true, nil
 	}
 
+	stopMetadataWait := context.AfterFunc(ctx, func() { conn.Close() })
+	defer stopMetadataWait()
 	_, data, err := conn.ReadMessage()
 	if err != nil {
 		_ = conn.Close()

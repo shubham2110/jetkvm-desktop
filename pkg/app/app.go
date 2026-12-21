@@ -37,10 +37,12 @@ type Config struct {
 }
 
 type App struct {
-	scripts scriptWorkspace
-	cfg     Config
-	ctrl    *session.Controller
-	ctx     context.Context
+	proxyForm     proxyForm
+	proxyPrompted bool
+	scripts       scriptWorkspace
+	cfg           Config
+	ctrl          *session.Controller
+	ctx           context.Context
 
 	mu                     sync.RWMutex
 	lastImg                *ebiten.Image
@@ -474,7 +476,7 @@ func (a *App) syncDiscoveryLifecycle() {
 }
 
 func (a *App) shouldRunDiscovery() bool {
-	return a.allowDiscovery && a.launcherOpen && a.launcherMode == launcherModeBrowse
+	return !a.prefs.ProxyEnabled && !a.proxyForm.open && a.allowDiscovery && a.launcherOpen && a.launcherMode == launcherModeBrowse
 }
 
 func (a *App) syncAltTabCapture() {
@@ -489,6 +491,10 @@ func (a *App) StopKeyboardCapture() { a.capture.setEnabled(false) }
 func (a *App) Update() error {
 	defer a.syncAltTabCapture()
 	a.scripts.poll()
+	if a.proxyForm.open && inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
+		a.closeProxy()
+		return nil
+	}
 	if a.scripts.cancel != nil && ebiten.IsFocused() && a.scriptStopPressed() {
 		a.scripts.cancel()
 		a.suppressKeysUntilClear = true
@@ -3760,6 +3766,10 @@ func (a *App) syncSessionState() {
 	}
 	snap := a.ctrl.Snapshot()
 	phase := snap.Phase
+	if phase == session.PhaseConnected && snap.ProxyRoute != "" && !a.proxyPrompted {
+		a.proxyPrompted = true
+		a.recommendProxy(snap.ProxyRoute)
+	}
 	if phase == session.PhaseAuthFailed && a.lastPhase != session.PhaseAuthFailed {
 		errMsg := ""
 		if a.launcherMode == launcherModePassword {
@@ -4271,6 +4281,13 @@ func (a *App) connectTo(target string) {
 		a.launcherMode = launcherModeBrowse
 		return
 	}
+	profile, err := a.connectionProxy()
+	if err != nil {
+		a.launcherOpen = true
+		a.launcherMode = launcherModeBrowse
+		a.launcherError = err.Error()
+		return
+	}
 	if a.ctrl != nil {
 		a.ctrl.Stop()
 	}
@@ -4299,7 +4316,9 @@ func (a *App) connectTo(target string) {
 	a.resetConnectionHardwareState()
 	a.stats = client.StatsSnapshot{}
 	a.statsHistory = nil
+	a.proxyPrompted = false
 	a.ctrl = session.New(session.Config{
+		Proxy:      profile,
 		BaseURL:    baseURL,
 		Password:   password,
 		RPCTimeout: a.cfg.RPCTimeout,

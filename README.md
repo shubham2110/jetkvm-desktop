@@ -70,6 +70,16 @@ side of Ctrl, Alt, Shift, and Win, and are case-insensitive. The first exact
 match sends one press and release. Release the trigger keys before typing again.
 Set `key_bindings` to `[]` to disable all custom bindings.
 
+### Desktop connection proxy
+
+Open **Proxy** on the launcher, or **Settings → Desktop add-ons → Connection proxy**. Enable it and enter a URL such as `https://proxy.lan:8443` or `socks5://proxy.lan:1080`. HTTP and HTTPS use Basic proxy authentication. SOCKS5 supports a username and password. SOCKS4 and SOCKS4a accept a user ID. SOCKS4 resolves IPv4 names locally. SOCKS4a, SOCKS5 and SOCKS5h pass hostnames to the proxy.
+
+Enter the static password and optional Base32 TOTP seed in their separate fields. The desktop app stores the profile in the operating system credential vault and appends a fresh six-digit TOTP to the password at authentication time (30-second period, SHA-1). **Forget proxy** deletes the stored profile. Changes take effect when starting a new connection.
+
+- **Direct WebRTC** sends device HTTP and signaling through the proxy. Video, audio and HID use direct WebRTC.
+- **Whole session** also routes WebRTC through the proxy using a user-supplied TCP TURN relay, for example `turn:relay.lan:3478?transport=tcp` or `turns:relay.lan:5349?transport=tcp`. The relay must be reachable by the proxy and able to exchange packets with the device. A failed relay ends the attempt.
+- **Auto** tries a configured relay first, then direct WebRTC. With no relay configured it tries direct WebRTC immediately. Once the remote HID channel is ready, a prompt offers to save the working mode or keep Auto. LAN discovery pauses while the connection proxy is enabled.
+
 ### JavaScript automation
 
 Open **Settings → Automation** in a connected session. Choose **New**, **Open**, **Mouse example**, or **Typing example**. Edit the program in the desktop app. **Save as** writes a UTF-8 `.js` file you can open again. **Stop**, **Esc**, or **Ctrl+Shift+F12** in the focused viewer interrupts the program, including a loop or a sleep. A disconnect ends the run.

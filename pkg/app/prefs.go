@@ -11,6 +11,7 @@ import (
 )
 
 type Preferences struct {
+	ProxyEnabled              bool              `json:"proxy_enabled,omitempty"`
 	QuickScripts              []string          `json:"quick_scripts,omitempty"`
 	RecentAddresses           []string          `json:"recent_addresses,omitempty"`
 	ActualVideoSize           bool              `json:"actual_video_size,omitempty"`

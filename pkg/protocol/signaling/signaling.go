@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"github.com/lkarlslund/jetkvm-desktop/pkg/connectproxy"
 	"net/http"
 	"net/url"
 	"strings"
@@ -86,7 +87,7 @@ func WebsocketURL(baseURL string) (string, error) {
 	return parsed.String(), nil
 }
 
-func DialWebsocket(ctx context.Context, client *http.Client, baseURL string) (*websocket.Conn, *http.Response, error) {
+func DialWebsocket(ctx context.Context, client *http.Client, baseURL string, profile connectproxy.Profile) (*websocket.Conn, *http.Response, error) {
 	wsURL, err := WebsocketURL(baseURL)
 	if err != nil {
 		return nil, nil, err
@@ -104,5 +105,8 @@ func DialWebsocket(ctx context.Context, client *http.Client, baseURL string) (*w
 	}
 
 	var dialer websocket.Dialer
+	if profile.Enabled {
+		dialer.NetDialContext = profile.DialContext
+	}
 	return dialer.DialContext(ctx, wsURL, header)
 }

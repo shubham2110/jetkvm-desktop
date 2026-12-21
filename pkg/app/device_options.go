@@ -31,6 +31,7 @@ func (a *App) settingsSubpages(current, first settingsSection, firstLabel string
 
 func (a *App) desktopSettings() ui.Element {
 	return ui.Column{Spacing: 12, Children: []ui.Child{
+		ui.Fixed(settingsActionButton("Connection proxy", settingsActionVisual{Enabled: true}, 150, a.openProxy)),
 		ui.Fixed(a.audioCard()),
 		ui.Fixed(settingsCardElement("Desktop controls", ui.Wrap{Spacing: 8, LineSpacing: 8, Children: []ui.Element{
 			settingsActionElement("section:keyboard", "Key bindings", settingsActionVisual{Enabled: true}, 125),

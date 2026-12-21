@@ -17,6 +17,9 @@ type textBinding struct {
 }
 
 func (a *App) currentTextBinding() *textBinding {
+	if a.launcherOpen && a.proxyForm.open {
+		return a.proxyBinding(a.proxyForm.focus)
+	}
 	if a.launcherOpen {
 		switch a.launcherMode {
 		case launcherModeBrowse:

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/lkarlslund/jetkvm-desktop/pkg/connectproxy"
 	"image"
 	"os"
 	"path/filepath"
@@ -41,6 +42,7 @@ const (
 )
 
 type Config struct {
+	Proxy           connectproxy.Profile
 	BaseURL         string
 	Password        string
 	RPCTimeout      time.Duration
@@ -51,6 +53,7 @@ type Config struct {
 }
 
 type Snapshot struct {
+	ProxyRoute             string
 	OSServices             bool
 	Phase                  Phase
 	Status                 string
@@ -1905,10 +1908,7 @@ func (c *Controller) run(ctx context.Context) {
 		})
 		c.serialLog.Reset()
 
-		cl := c.newClient()
-		c.setClient(cl)
-
-		err := cl.Connect(ctx)
+		cl, release, err := c.connectRoutes(ctx)
 		if err != nil {
 			c.setConnectError(err)
 			if !c.cfg.Reconnect || ctx.Err() != nil || isAuthError(err) {
@@ -1920,24 +1920,9 @@ func (c *Controller) run(ctx context.Context) {
 			attempt++
 			continue
 		}
-
-		waitCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		err = cl.WaitForHID(waitCtx)
-		cancel()
-		if err != nil {
-			c.setConnectError(err)
-			if !c.cfg.Reconnect || ctx.Err() != nil {
-				return
-			}
-			if !sleepWithContext(ctx, backoff(attempt, c.cfg.ReconnectBase, c.cfg.ReconnectMax)) {
-				return
-			}
-			attempt++
-			continue
-		}
-
 		_ = c.bootstrap(ctx, cl)
 		reason, stop := c.watch(ctx, cl)
+		release()
 		if stop {
 			return
 		}
@@ -2158,13 +2143,73 @@ func (c *Controller) watch(ctx context.Context, cl *client.Client) (reason strin
 	}
 }
 
-func (c *Controller) newClient() *client.Client {
-	cl, _ := client.New(client.Config{
-		BaseURL:    c.cfg.BaseURL,
-		Password:   c.cfg.Password,
-		RPCTimeout: c.cfg.RPCTimeout,
-	})
-	return cl
+// SetProxy selects the route for the next connection without interrupting the current session.
+func (c *Controller) SetProxy(p connectproxy.Profile) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.cfg.Proxy = p
+}
+
+func (c *Controller) connectRoutes(ctx context.Context) (*client.Client, context.CancelFunc, error) {
+	c.mu.RLock()
+	profile := c.cfg.Proxy
+	password := c.cfg.Password
+	c.mu.RUnlock()
+	routes := []bool{profile.DirectRTC}
+	if profile.Enabled && profile.Auto {
+		routes = []bool{true}
+		if profile.TURN != "" {
+			routes = []bool{false, true}
+		}
+	}
+	var failures []error
+	for _, direct := range routes {
+		profile.DirectRTC = direct
+		route := "Direct WebRTC"
+		if !direct {
+			route = "Whole session"
+		}
+		cl, err := client.New(client.Config{BaseURL: c.cfg.BaseURL, Password: password, RPCTimeout: c.cfg.RPCTimeout, Proxy: profile})
+		if err != nil {
+			return nil, nil, err
+		}
+		c.setClient(cl)
+		attempt, cancel := context.WithCancel(ctx)
+		var timer *time.Timer
+		if profile.Enabled {
+			timer = time.AfterFunc(35*time.Second, cancel)
+		}
+		err = cl.Connect(attempt)
+		if err == nil {
+			wait := 5 * time.Second
+			if profile.Enabled {
+				wait = 15 * time.Second
+			}
+			waitCtx, stop := context.WithTimeout(attempt, wait)
+			err = cl.WaitForHID(waitCtx)
+			stop()
+		}
+		stopped := timer == nil || timer.Stop()
+		if err == nil && stopped && attempt.Err() == nil {
+			if profile.Enabled {
+				c.setState(func(s *Snapshot) { s.ProxyRoute = route })
+			}
+			return cl, cancel, nil
+		}
+		cancel()
+		cl.Close()
+		if ctx.Err() != nil {
+			return nil, nil, ctx.Err()
+		}
+		if !stopped {
+			err = context.DeadlineExceeded
+		}
+		if isAuthError(err) || !profile.Enabled {
+			return nil, nil, err
+		}
+		failures = append(failures, fmt.Errorf("%s: %w", route, err))
+	}
+	return nil, nil, errors.Join(failures...)
 }
 
 func (c *Controller) setConnectError(err error) {
